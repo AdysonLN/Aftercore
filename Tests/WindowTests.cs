@@ -422,7 +422,7 @@ public class WindowTests(ITestOutputHelper output) {
         Stage.Set(stage.Plugin, "Active", (Preset.Maximum, place));
         stage.Open("Home");
         var others = Enum.GetValues<Place>().Where(p => p != place).Select(p => Places.Own(stage.Config, p)).ToArray();
-        // (the second of the five cards: Light)
+        // (the second of the six cards: Light)
         stage.Click(new Vector2(170, 255), stage.Main);
         Assert.Equal((Preset.Light, place), stage.Plugin.Active);
         Assert.Equal(Preset.Light, Places.Own(stage.Config, place));
@@ -814,6 +814,82 @@ public class WindowTests(ITestOutputHelper output) {
         stage.Click(new Vector2(427, 181) * scale, stage.Main);
         Assert.Null(stage.Plugin.Test);
         Assert.Null(stage.Plugin.ExperimentalPhysics);
+    }
+
+    [Theory]
+    [InlineData("Penumbra", false, false, true)]
+    [InlineData("LightlessSync", false, false, true)]
+    [InlineData("PlayerSync", true, false, false)]
+    [InlineData("PlayerSync", false, true, false)]
+    [InlineData("Group pose or cutscene", false, false, false)]
+    public void The_experimental_preset_alone_never_switches_protected_physics_off(string guard, bool duty, bool always, bool canUnlock) {
+        using var stage = new Stage();
+        var plugin = stage.Plugin;
+        var preset = Presets.Of(Preset.Experimental, stage.Config);
+        Stage.Set(plugin, "Policy", new CharacterPolicy(null, false, false));
+        plugin.Choose(Preset.Experimental);
+        Assert.Equal(Overrides.Nobody, plugin.Wanted(preset).PhysicsRange);
+        Stage.Set(plugin, "Policy", new CharacterPolicy(guard, duty, false));
+        stage.Config.AlwaysProtectCharacters = always;
+        var locked = plugin.Wanted(preset);
+        Assert.Null(locked.PhysicsRange);
+        Assert.Equal((1, 10f, 0), (locked.Cascades, locked.Distance, locked.Lights));
+        plugin.SetPhysicsExperiment(Overrides.Nobody);
+        Assert.Equal(canUnlock ? Overrides.Nobody : null, plugin.Wanted(preset).PhysicsRange);
+    }
+
+    [Theory]
+    [InlineData(Preset.Experimental, Preset.Custom)]
+    [InlineData(Preset.Custom, Preset.Experimental)]
+    [InlineData(Preset.Experimental, Preset.Maximum)]
+    public void Unlocked_physics_never_goes_along_to_another_preset(Preset from, Preset to) {
+        using var stage = new Stage();
+        Stage.Set(stage.Plugin, "Policy", new CharacterPolicy("Penumbra", false, false));
+        stage.Plugin.Choose(from);
+        stage.Plugin.SetPhysicsExperiment(Overrides.Nobody);
+        stage.Plugin.Choose(from);
+        Assert.NotNull(stage.Plugin.ExperimentalPhysics);
+        // (as when another place begins, without a click)
+        typeof(Plugin).GetProperty("Active")!.GetSetMethod(true)!.Invoke(stage.Plugin, [(to, Place.Crowd)]);
+        Assert.Null(stage.Plugin.ExperimentalPhysics);
+    }
+
+    [Theory]
+    [InlineData(1, 1000)]
+    [InlineData(1.5f, 1400)]
+    [InlineData(1, 480)]
+    public void The_experimental_preset_is_unlocked_below_the_cards(float scale, int height) {
+        using var stage = new Stage(540 * scale, height, scale) { Still = true };
+        stage.Open("Home");
+        stage.Click(new Vector2(397, 255) * scale, stage.Main);
+        Assert.Equal(Preset.Experimental, stage.Plugin.Active.Preset);
+        stage.Shot($"experimental_free_{scale * 100:0}_{height}");
+        Stage.Set(stage.Plugin, "Policy", new CharacterPolicy("Penumbra", false, false));
+        stage.Open("Home");
+        stage.Shot($"experimental_lock_{scale * 100:0}_{height}");
+        stage.Mouse = new Vector2(430, 404) * scale;
+        stage.Draw(stage.Main);
+        stage.Down = true;
+        stage.Draw(stage.Main, 20);
+        stage.Down = false;
+        stage.Draw(stage.Main, 2);
+        Assert.Null(stage.Plugin.ExperimentalPhysics);
+        stage.Down = true;
+        stage.Draw(stage.Main, 55);
+        stage.Down = false;
+        stage.Draw(stage.Main, 3);
+        Assert.Equal(Overrides.Nobody, stage.Plugin.ExperimentalPhysics);
+        stage.Shot($"experimental_off_{scale * 100:0}_{height}");
+        stage.Mouse = new Vector2(397, 325) * scale;
+        stage.Draw(stage.Main, 2);
+        stage.Shot($"experimental_tip_{scale * 100:0}_{height}");
+        stage.Mouse = new(-1000);
+        stage.Open("Advanced");
+        stage.Shot($"experimental_advanced_{scale * 100:0}_{height}");
+        stage.Config.AlwaysProtectCharacters = true;
+        stage.Plugin.SetPhysicsExperiment(null);
+        stage.Open("Home");
+        stage.Shot($"experimental_stays_{scale * 100:0}_{height}");
     }
 
     [Fact]

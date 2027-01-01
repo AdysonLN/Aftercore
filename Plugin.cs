@@ -46,7 +46,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     private long retryPluginsAt;
     internal CharacterPolicy Policy { get; private set; } = new("Checking plugins", false, false);
     internal float? ExperimentalPhysics { get; private set; }
-    internal bool CanExperiment => Config.Enabled && Active.Preset == Preset.Custom && !Config.AlwaysProtectCharacters &&
+    internal bool CanExperiment => Config.Enabled && Active.Preset is Preset.Custom or Preset.Experimental && !Config.AlwaysProtectCharacters &&
         !SettingsOpen && !NativeBlocked && !checkPlugins && Policy.CanExperiment && Crowd.PhysicsProblem == null;
 
     internal void SetPhysicsExperiment(float? range) {
@@ -80,7 +80,14 @@ public sealed partial class Plugin : IDalamudPlugin {
     public bool SettingsOpen { get; private set; }
     public Situation Situation { get; private set; }
     /// <summary>The preset that counts here, and why.</summary>
-    public (Preset Preset, Place Place) Active { get; private set; }
+    public (Preset Preset, Place Place) Active {
+        get;
+        private set {
+            // (unlocked for the preset it was unlocked in, and for no other)
+            if(value.Preset != field.Preset) SetPhysicsExperiment(null);
+            field = value;
+        }
+    }
 
     public AbTest? Test { get; private set; }
     internal BaselineCapture? Capture { get; private set; }
@@ -430,7 +437,6 @@ public sealed partial class Plugin : IDalamudPlugin {
 
     /// <summary>For the place you're in, whatever it is, and at once: a choice that shows no effect looks broken.</summary>
     public void Choose(Preset preset) {
-        if(preset != Preset.Custom) SetPhysicsExperiment(null);
         if(Active.Preset != preset) Scaler.Reset();
         Places.Give(Config, Active.Place, preset);
         Config.Enabled = true;

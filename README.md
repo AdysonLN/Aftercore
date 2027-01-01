@@ -19,7 +19,7 @@
 > **Pre-release.** Aftercore changes the game's memory while it runs, and a mistake there can crash the game. After a patch, native features stay off until an Aftercore release supports the new game build. Check for updates in `/xlplugins`.
 
 <p align="center">
-  <img src="images/home.png" width="380" alt="The Home tab: five presets, and a preset for each kind of place">
+  <img src="images/home.png" width="380" alt="The Home tab: six presets, and a preset for each kind of place">
   <img src="images/stats.png" width="380" alt="The Stats tab: where the time of a frame goes, part by part">
   <br><sub>Drawn by the tests, with example numbers.</sub>
 </p>
@@ -28,7 +28,7 @@
 
 In a crowd the game waits for one busy CPU thread, and a faster graphics card changes little. Aftercore gives that thread fewer things to do: shadows from lamps and far away, hair and cloth physics, furniture effects, and, if you want, the number of characters shown.
 
-- **Presets.** Light, Balanced and Max FPS, or your own mix.
+- **Presets.** Light, Balanced and Max FPS, or your own mix. Max FPS - Experimental also stops all hair and cloth physics, on you too.
 - **Places.** Crowds, houses and duties can each have their own preset. Group pose and cutscenes stay untouched unless you choose otherwise.
 - **Adaptive scaling.** Set a target FPS. It cuts only while you are below it, and takes back a shadow cut that didn't help.
 - **Stats.** Where each frame's time goes, part by part.
@@ -54,7 +54,7 @@ The first is an extreme case. Expect something like the second, and use the **Te
 
 - **Your game settings.** Nothing is ever saved over them. They are back when you switch Aftercore off, open the game's settings or remove the plugin.
 - **Mods and sync.** With Penumbra or a known sync client loaded, Aftercore protects physics, visibility and individual shadows by default. **Always protect characters** also covers unrecognized clients and blocks the experiment.
-- **Experimental physics.** With Custom active, hold the unlock button in Advanced to keep hair and cloth physics only on yourself. You can then change the range or turn the experiment off. This affects the whole scene, including synced models, NPCs and weapons. Redraws may cause visual glitches or a game crash. Consent expires when you leave the area, switch presets, change loaded plugins or disable Aftercore. Use **Test physics** on the Test tab to compare the selected limit with game physics alone.
+- **Experimental physics.** With Penumbra or a sync client loaded, physics stays on until you unlock it. With Max FPS - Experimental active, hold the button below the presets to stop it for everyone. With Custom active, hold the one in Advanced to keep it only on yourself, and then change the range as you like. This affects the whole scene, including synced models, NPCs and weapons. Redraws may cause visual glitches or a game crash. Consent expires when you leave the area, switch presets, change loaded plugins or disable Aftercore. Use **Test physics** on the Test tab to compare the selected limit with game physics alone.
 - **Duties.** No character is ever hidden there.
 
 ## Install

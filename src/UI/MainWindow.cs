@@ -253,17 +253,19 @@ public sealed partial class MainWindow : Window, IDisposable {
         } else Theme.Notice(icon, color, title, about);
         ImGui.Dummy(new Vector2(0, 2 * Theme.Scale));
         var gap = ImGui.GetStyle().ItemSpacing.X;
-        var card = new Vector2((ImGui.GetContentRegionAvail().X - gap * (Presets.All.Length - 1)) / Presets.All.Length, 66 * Theme.Scale);
+        var card = new Vector2((ImGui.GetContentRegionAvail().X - gap * (Presets.All.Length - 1)) / Presets.All.Length, 78 * Theme.Scale);
         using var testing = ImRaii.Disabled(plugin.Test != null);
         foreach(var preset in Presets.All) {
             if(preset != Preset.Vanilla) ImGui.SameLine();
-            if(Theme.Card(Presets.Name(preset), Presets.Icon(preset), config.Enabled && plugin.Active.Preset == preset, card)) {
+            var experimental = preset == Preset.Experimental;
+            if(Theme.Card(Presets.Name(experimental ? Preset.Maximum : preset), Presets.Icon(preset), config.Enabled && plugin.Active.Preset == preset, card, experimental ? "Experimental" : null)) {
                 plugin.Choose(preset);
                 unsaved = true;
             }
             PresetTip(preset, plugin);
         }
         if(config.Enabled) Theme.Note(Presets.About(plugin.Active.Preset));
+        DrawPhysicsUnlock();
         if((plugin.Crowd.PhysicsProblem ?? plugin.Shadows.Problem) != null) {
             ImGui.Dummy(new Vector2(0, 2 * Theme.Scale));
             if(Theme.Notice(FontAwesomeIcon.ExclamationTriangle, Theme.Bad, "Part of it doesn't work", "Not found in this version of the game.", "Show which")) page = 1;
@@ -279,6 +281,20 @@ public sealed partial class MainWindow : Window, IDisposable {
         Row(null, "", "Counts as a crowd from", () => Theme.Slider("##from", ref config.CrowdFrom, 5, 100, 25, "", ValueWidth));
         Theme.Tip("What counts as a crowd", "This many players, creatures and townsfolk around you, or more.", "15 to 30 suits most places. A big city can have more than that standing around at any time.");
         PlaceRow(Place.Usual, FontAwesomeIcon.Globe, "Everywhere else", "Where nothing above fits", "The preset for every place that has none of its own.");
+    }
+
+    // A preset can't switch physics off next to mods or a sync client. Only the player can, and only for this area.
+    private void DrawPhysicsUnlock() {
+        if(!plugin.Config.Enabled || plugin.Active.Preset != Preset.Experimental || !plugin.Policy.Protected || plugin.Crowd.PhysicsProblem != null) return;
+        using var unavailable = ImRaii.Disabled(plugin.Capture != null || plugin.Trial != null);
+        var off = plugin.ExperimentalPhysics != null;
+        Row(FontAwesomeIcon.Wind, "Hair and cloth physics", off ? "Off until you leave the area" : plugin.CanExperiment ? "Still on. Redraws may crash the game" : "Stays on here",
+            off || !plugin.CanExperiment ? null : () => {
+                if(Theme.Hold("Hold to switch off", null, ValueWidth, FontAwesomeIcon.LockOpen)) plugin.SetPhysicsExperiment(Overrides.Nobody);
+                return false;
+            }, off);
+        Theme.Tip("Hair and cloth physics", "Penumbra or a sync client is loaded, so physics stays on until you switch it off yourself. It counts for everyone here, also synced players, NPCs and weapons. Redraws may cause a crash.",
+            "It's back when you leave the area, choose another preset or change loaded plugins. In duties and with \"Always protect characters\" it always stays on.");
     }
 
     // Where you are, and what the cards below it change.
@@ -304,10 +320,10 @@ public sealed partial class MainWindow : Window, IDisposable {
             var own = Places.Own(config, place);
             // (everywhere else has to have one)
             var first = place == Place.Usual ? 1 : 0;
-            var chosen = (own is { } set ? (int)set + 1 : 0) - first;
+            var chosen = (own is { } set ? Array.IndexOf(Presets.All, set) + 1 : 0) - first;
             ImGui.SetNextItemWidth(ValueWidth);
             var changed = ImGui.Combo($"##{name}", ref chosen, first == 1 ? PresetNames : RuleNames, RuleNames.Length - first);
-            if(changed) Places.Give(config, place, chosen + first == 0 ? null : (Preset)(chosen + first - 1));
+            if(changed) Places.Give(config, place, chosen + first == 0 ? null : Presets.All[chosen + first - 1]);
             if(own is { } shown) PresetTip(shown, plugin);
             else Theme.Tip("Same as elsewhere", "It has no preset of its own. The next line that fits counts, down to everywhere else.");
             return changed;
@@ -320,10 +336,15 @@ public sealed partial class MainWindow : Window, IDisposable {
         ImGui.Text(Presets.Name(preset));
         Theme.TipBody(Presets.About(preset));
         var first = true;
-        foreach(var change in Presets.Changes(plugin.Policy.Filter(Presets.Of(preset, plugin.Config)))) {
+        var unlocked = preset == plugin.Active.Preset ? plugin.ExperimentalPhysics : null;
+        foreach(var change in Presets.Changes(plugin.Policy.Filter(Presets.Of(preset, plugin.Config), unlocked))) {
             if(first) ImGui.Separator();
             first = false;
             ImGui.Text(change);
+        }
+        if(preset == Preset.Experimental && plugin.Policy.Protected && unlocked == null) {
+            ImGui.Separator();
+            Theme.TipBody("Characters are protected here, so physics stays on. Where it's allowed, you can switch it off below the cards.");
         }
         if(first && preset == Preset.Custom) {
             ImGui.Separator();
@@ -462,9 +483,10 @@ public sealed partial class MainWindow : Window, IDisposable {
     }
 
     private void DrawPhysicsExperiment() {
-        using var unavailable = ImRaii.Disabled(!plugin.CanExperiment || plugin.Capture != null || plugin.Trial != null);
-        if(plugin.ExperimentalPhysics is not { } range) {
-            Row(FontAwesomeIcon.Wind, "Experimental physics", plugin.Active.Preset == Preset.Custom
+        var custom = plugin.Active.Preset == Preset.Custom;
+        using var unavailable = ImRaii.Disabled(!custom || !plugin.CanExperiment || plugin.Capture != null || plugin.Trial != null);
+        if(!custom || plugin.ExperimentalPhysics is not { } range) {
+            Row(FontAwesomeIcon.Wind, "Experimental physics", custom
                 ? "Redraws may crash the game" : "Requires active Custom", () => {
                 if(Theme.Hold("Hold to unlock", null, ValueWidth, FontAwesomeIcon.LockOpen))
                     plugin.SetPhysicsExperiment(Overrides.OnlyMe);

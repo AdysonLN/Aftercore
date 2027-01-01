@@ -294,11 +294,12 @@ internal static class Theme {
     }
 
     /// <summary>One of several to choose from: the chosen one is white.</summary>
-    public static bool Card(string name, FontAwesomeIcon icon, bool chosen, Vector2 size) {
+    /// <param name="below">A second, smaller line, for a variant of the card with the same name.</param>
+    public static bool Card(string name, FontAwesomeIcon icon, bool chosen, Vector2 size, string? below = null) {
         var at = ImGui.GetCursorScreenPos();
-        var pressed = ImGui.InvisibleButton(name, size);
+        var pressed = ImGui.InvisibleButton(below ?? name, size);
         var over = Pointed();
-        var part = Spring(ImGui.GetID(name), chosen ? 1 : 0);
+        var part = Spring(ImGui.GetID(below ?? name), chosen ? 1 : 0);
         var draw = ImGui.GetWindowDrawList();
         draw.AddRectFilled(at, at + size, U32(Mix(over ? Line : Raised, Text, part)), 8 * Scale);
         var color = Mix(over ? Text : Quiet, Base, part);
@@ -306,6 +307,11 @@ internal static class Theme {
         var top = at.Y + (size.Y - 17 * Scale - 8 * Scale - text.Y) / 2;
         Icon(icon, new Vector2(at.X + size.X / 2, top + 8.5f * Scale), color, 17);
         draw.AddText(new Vector2(MathF.Round(at.X + (size.X - text.X) / 2), MathF.Round(top + 25 * Scale)), U32(Mix(Text, Base, part)), name);
+        if(below != null) {
+            var small = ImGui.GetFontSize() * 0.78f;
+            var wide = ImGui.CalcTextSize(below).X * 0.78f;
+            draw.AddText(ImGui.GetFont(), small, new Vector2(MathF.Round(at.X + (size.X - wide) / 2), MathF.Round(top + 25 * Scale + text.Y - 1 * Scale)), U32(color), below);
+        }
         return pressed;
     }
 
