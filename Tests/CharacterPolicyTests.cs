@@ -4,6 +4,35 @@ namespace Aftercore.Tests;
 
 public class CharacterPolicyTests {
     [Fact]
+    public void Experimental_physics_only_me_waits_for_the_local_module() {
+        var session = new PhysicsRest();
+        session.Set(Overrides.OnlyMe, default, 0, 0);
+        Assert.False(session.Limit!.Rests(12, default));
+    }
+
+    [Theory]
+    [InlineData("Penumbra")]
+    [InlineData("LightlessSync")]
+    [InlineData("PlayerSync")]
+    public void Experimental_physics_never_unlocks_other_controls(string guard) {
+        var policy = new CharacterPolicy(guard, false, false);
+        var wanted = new Overrides(Characters: CharacterShadows.NearOnly, Visible: 10, PhysicsRange: Overrides.Nobody);
+        Assert.Equal(Overrides.None, policy.Filter(wanted));
+        Assert.Equal(new Overrides(PhysicsRange: 7), policy.Filter(wanted, 7));
+        Assert.False(policy.Filter(new Configuration().ScalerSettings()).Physics);
+        var plan = TestPlans.Physics(policy, 7);
+        Assert.Equal(2, plan.Length);
+        Assert.Equal(Overrides.None, plan[0].Overrides);
+        Assert.Equal(new Overrides(PhysicsRange: 7), plan[1].Overrides);
+        foreach(var blocked in new[] { policy with { Duty = true }, policy with { Guard = "Always on" },
+            policy with { Guard = "Loading" }, policy with { Guard = "Group pose or cutscene" },
+            policy with { Guard = "Plugin list unavailable" } }) {
+            Assert.Equal(Overrides.None, blocked.Filter(wanted, 7));
+            Assert.Single(TestPlans.Physics(blocked, 7));
+        }
+    }
+
+    [Fact]
     public void Physics_snapshots_are_coherent_and_counts_belong_to_one_scene() {
         var session = new PhysicsRest();
         session.Set(5, new(1, 0, 0), 0, 0);
@@ -39,6 +68,7 @@ public class CharacterPolicyTests {
                 var next = CharacterPolicy.For(detected, manual, false, scene);
                 Assert.Equal(scene.Staged ? "Group pose or cutscene" : detected ?? "Always on", next.Guard);
                 Assert.Equal(Overrides.None, next.Filter(limits));
+                Assert.Equal(Overrides.None, next.Filter(limits, Overrides.OnlyMe));
             }
         }
         Assert.Equal(limits, CharacterPolicy.For(null, false, false, default).Filter(limits));

@@ -10,8 +10,7 @@ using ObjectType = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType;
 namespace Aftercore;
 
 /// <summary>
-/// Changes the game's shadows in memory only: the saved settings are never written. Found in 2026.11.25.0000.0000. After a
-/// patch either the signatures fail or <see cref="Plausible"/> does, and nothing is changed.
+/// Changes shadows in memory only. Initialized after the game build has been verified.
 /// </summary>
 public sealed unsafe class ShadowControl : IDisposable {
     // Client::Graphics::Render::ShadowManager, not in ClientStructs
@@ -31,7 +30,7 @@ public sealed unsafe class ShadowControl : IDisposable {
     private const string ApplySettingsSignature = "48 89 5C 24 08 57 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 48 8B D9 33 FF";
 
     private readonly IPluginLog log;
-    private readonly delegate* unmanaged<ShadowManager*, void> applySettings;
+    private delegate* unmanaged<ShadowManager*, void> applySettings;
     private Hook<SetupCascadesDelegate>? setupHook;
     private ShadowManager* manager;
     private bool cascadesForced;
@@ -42,10 +41,6 @@ public sealed unsafe class ShadowControl : IDisposable {
     public Overrides Wanted { get; set; } = Overrides.None;
     public string? Problem { get; private set; }
     public bool Ready => manager != null && Problem == null;
-    public int Cascades => Ready ? manager->Cascades : 0;
-    public int ActiveCascades => Ready ? manager->ActiveCascades : 0;
-    /// <summary>How far shadows reach: the game halves the distance for every cascade under four.</summary>
-    public float Reach => Ready ? manager->Distance / (1 << Math.Clamp(4 - manager->Cascades, 0, 4)) : 0;
     /// <summary>Whether the sun or moon cast shadows in the last frame. Hardly ever inside.</summary>
     public bool Sun { get; private set; }
     internal ShadowStep Applied => !Ready ? ShadowStep.None :
@@ -56,16 +51,24 @@ public sealed unsafe class ShadowControl : IDisposable {
     internal Overrides SceneLimits { get; private set; } = Unavailable;
     private bool distanceCut;
 
-    public ShadowControl(ISigScanner scanner, IGameInteropProvider interop, IPluginLog log) {
-        this.log = log;
-        if(!scanner.TryScanText(SetupCascadesSignature, out var setup) || !scanner.TryScanText(ApplySettingsSignature, out var apply)) {
-            Problem = "This game version isn't supported yet: the shadow code wasn't found.";
+    internal ShadowControl(IPluginLog log) => this.log = log;
+
+    internal void Initialize(NativeCode code, IGameInteropProvider interop) {
+        var setup = code.Unique(SetupCascadesSignature);
+        var apply = code.Unique(ApplySettingsSignature);
+        if(setup == 0 || apply == 0 || setup == apply) {
+            Problem = "Could not identify the shadow functions uniquely.";
             return;
         }
-        applySettings = (delegate* unmanaged<ShadowManager*, void>)apply;
-        var hook = interop.HookFromAddress<SetupCascadesDelegate>(setup, SetupCascades);
-        Volatile.Write(ref setupHook, hook);
-        hook.Enable();
+        try {
+            applySettings = (delegate* unmanaged<ShadowManager*, void>)apply;
+            var hook = interop.HookFromAddress<SetupCascadesDelegate>(setup, SetupCascades);
+            Volatile.Write(ref setupHook, hook);
+            hook.Enable();
+        } catch(Exception ex) {
+            Problem = "Could not start shadow control. See /xllog for details.";
+            log.Error(ex, Problem);
+        }
     }
 
     private static bool Plausible(ShadowManager* self) =>
@@ -107,10 +110,13 @@ public sealed unsafe class ShadowControl : IDisposable {
         if(Wanted.Cascades is { } count && count < config->ShadowCascadeCountType + 2) {
             if(self->Cascades == count) return;
             var menu = config->ShadowCascadeCountType;
-            config->ShadowCascadeCountType = (byte)Math.Max(0, count - 2);
-            self->Cascades = -1;   // (so the game sees a change and tells everything that depends on it)
-            applySettings(self);
-            config->ShadowCascadeCountType = menu;
+            try {
+                config->ShadowCascadeCountType = (byte)Math.Max(0, count - 2);
+                self->Cascades = -1;   // (so the game sees a change and tells everything that depends on it)
+                applySettings(self);
+            } finally {
+                config->ShadowCascadeCountType = menu;
+            }
             if(count == 1) {
                 self->Cascades = 1;
                 self->Rebuild = true;

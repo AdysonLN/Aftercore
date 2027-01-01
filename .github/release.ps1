@@ -20,11 +20,24 @@ if ($released -contains $tag) {
     return
 }
 
+# For an installed plugin Dalamud shows the downloads that stand in the package itself, not those of the collection. So each
+# version carries what had been downloaded until it came out.
+$counts = gh api --paginate "repos/$Repository/releases?per_page=100" --jq '.[].assets[] | select(.name == "Aftercore.zip") | .download_count'
+if ($LASTEXITCODE -ne 0) { throw "Couldn't read the downloads" }
+$plugin | Add-Member DownloadCount ([long]($counts | Measure-Object -Sum).Sum)
+$plugin | Add-Member LastUpdate ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
 $zip = Join-Path $work 'Aftercore.zip'
 Copy-Item $Package $zip
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open($zip, 'Update')
+try {
+    $archive.GetEntry('Aftercore.json').Delete()
+    $writer = [IO.StreamWriter]::new($archive.CreateEntry('Aftercore.json').Open())
+    try { $writer.Write((ConvertTo-Json $plugin -Depth 5)) } finally { $writer.Dispose() }
+} finally { $archive.Dispose() }
+
 $link = "https://github.com/$Repository/releases/download/$tag/Aftercore.zip"
 foreach ($name in 'DownloadLinkInstall', 'DownloadLinkUpdate', 'DownloadLinkTesting') { $plugin | Add-Member $name $link }
-$plugin | Add-Member LastUpdate ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
 $listing = Join-Path $work 'repo.json'
 [IO.File]::WriteAllText($listing, (ConvertTo-Json -InputObject @($plugin) -Depth 5))
 

@@ -41,6 +41,7 @@ public sealed unsafe class Stage : IDisposable {
     public readonly Profiler Profiler = Blank<Profiler>();
     public readonly CrowdControl Crowd = Blank<CrowdControl>();
     public readonly ShadowControl Shadows = Blank<ShadowControl>();
+    internal readonly PluginWatch Watch = Blank<PluginWatch>();
     public Vector2 Mouse = new(-1000);
     public bool Down, Still;
 
@@ -71,6 +72,8 @@ public sealed unsafe class Stage : IDisposable {
         var icons = io.Fonts.AddFontFromFileTTF(Path.Combine(Path.GetDirectoryName(font)!, "FontAwesome710FreeSolid.otf"), 17 * scale, null, glyphs);
         io.Fonts.Build();
 
+        Set(Watch, "Times", Times);
+        Watch.Show(Others, Hooked(["PoseTool", "StudioTool"], ["BodyTool", "EmoteTool"], ["StudioTool"]), [("ModTool", 41), ("EmoteTool", 23), ("OutfitTool", 12), ("StudioTool", 9), ("PoseTool", 4), ("MapTool", 3), ("ChatTool", 1)]);
         Set(Crowd, "Shown", 71); Set(Crowd, "Total", 148); Set(Crowd, "Living", 23);
         *(int*)(memory + 0x1C) = 2; *(int*)(memory + 0x20) = 2; *(float*)(memory + 0x34) = 160;
         Set(Shadows, "manager", Pointer.Box(memory, typeof(ShadowControl).GetField("manager", BindingFlags.Instance | BindingFlags.NonPublic)!.FieldType));
@@ -88,7 +91,7 @@ public sealed unsafe class Stage : IDisposable {
         (parts[Breakdown.Count + Breakdown.Present], parts[Breakdown.Count + 16]) = (0.9f, 0.3f);
         Numbers(parts);
 
-        foreach(var (name, value) in new (string, object)[] { ("Config", Config), ("Crowd", Crowd), ("Shadows", Shadows), ("Profiler", Profiler), ("Scaler", Scaler), ("ResultNote", ""), ("skipped", new List<string>()),
+        foreach(var (name, value) in new (string, object)[] { ("Config", Config), ("Crowd", Crowd), ("Shadows", Shadows), ("Profiler", Profiler), ("Scaler", Scaler), ("Watch", Watch), ("ResultNote", ""), ("skipped", new List<string>()),
             ("Live", new LiveFrameTiming()), ("UpdateCost", new Cost()), ("DrawCost", new Cost()), ("Active", (Preset.Balanced, Place.Usual)),
             ("plugin", Stub.Of<IDalamudPluginInterface>(("GetPluginConfigDirectory", () => @"C:\Example\pluginConfigs\Aftercore"), ("get_UiBuilder", () => Stub.Of<IUiBuilder>(("get_ShouldUseReducedMotion", () => Still), ("get_FontIcon", () => icons))))) }) Set(Plugin, name, value);
         Plugin.UpdateCost.Add(0.6);
@@ -166,8 +169,15 @@ public sealed unsafe class Stage : IDisposable {
         }
     }
 
+    internal static readonly OtherPlugin[] Others = { new("PoseTool", "Pose Tool", true), new("StudioTool", "Studio Tool", false), new("BodyTool", "Body Tool", true), new("EmoteTool", "Emote Tool", true), new("ModTool", "Mod Tool", true) };
+    internal static Dictionary<Inside, string[]> Hooked(string[] physics, string[] bones, string[] drawing) =>
+        new() { [Inside.Physics] = physics, [Inside.Bones] = bones, [Inside.Drawing] = drawing };
+    private static readonly PluginTime[] Times = { new("EmoteTool", 1.12f, 0.21f), new("Aftercore", 0.03f, 0.55f), new("ModTool", 0.24f, 0), new("StudioTool", 0.11f, 0.02f), new("PoseTool", 0.09f, 0), new("BodyTool", 0.05f, 0), new("OutfitTool", 0.01f, 0) };
+
+    public void Numbers(long physics) => Set(Profiler, "Recent", Profiler.Recent with { Allocations = new PhaseBytes(0, 0, physics, 0, 0) });
+
     public void Numbers(float[]? parts) {
-        Set(Profiler, "Recent", new Summary(400, 11.6f, 19.8f, 85.4f, 0.93f, 3, 2, 1, 0, parts));
+        Set(Profiler, "Recent", new Summary(400, 11.6f, 19.8f, 85.4f, 0.93f, 3, 2, 1, 0, parts) { Allocations = parts == null ? null : new PhaseBytes(0, 0, 1_184_000, 31_000, 2_400) });
         Set(Profiler, "Summed", Profiler.Summed + 1);
     }
 
@@ -197,7 +207,7 @@ public sealed unsafe class Stage : IDisposable {
     }
 
     public void Open(string page) {
-        Set(Main, "page", Array.IndexOf(new[] { "Home", "Advanced", "Stats", "Test" }, page));
+        Set(Main, "page", Array.IndexOf(new[] { "Home", "Advanced", "Stats", "Plugins", "Test" }, page));
         Draw(Main, 60);
     }
 
@@ -226,7 +236,54 @@ public sealed unsafe class Stage : IDisposable {
 }
 
 public class WindowTests(ITestOutputHelper output) {
-    private static readonly string[] Tabs = { "Home", "Advanced", "Stats", "Test" };
+    [Fact]
+    public void Saving_settings_can_fail_without_aborting_unload() {
+        using var stage = new Stage();
+        var removed = 0;
+        var host = Stub.Of<IDalamudPluginInterface>(("get_UiBuilder", () => Stub.Of<IUiBuilder>()),
+            ("SavePluginConfig", () => throw new IOException("Storage unavailable")));
+        var framework = Stub.Of<IFramework>(("get_IsFrameworkUnloading", () => true));
+        var log = Stub.Of<IPluginLog>();
+        Stage.Set(stage.Plugin, "log", log);
+        Stage.Set(stage.Plugin, "plugin", host);
+        Stage.Set(stage.Plugin, "framework", framework);
+        Stage.Set(stage.Plugin, "Watch", new PluginWatch(host, framework, log));
+        Stage.Set(stage.Profiler, "phaseHook", null);
+        Stage.Set(stage.Plugin, "commands", Stub.Of<ICommandManager>(("RemoveHandler", () => { removed++; return true; })));
+        Stage.Set(stage.Plugin, "windows", new WindowSystem("Unload test"));
+        Stage.Set(stage.Plugin, "statusBar", new StatusBar(Stub.Of<IDtrBar>(), () => { }, () => { }, log));
+        stage.Plugin.Dispose();
+        Assert.Equal(1, removed);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.5f)]
+    public void An_unsupported_build_blocks_every_measurement(float scale) {
+        using var stage = new Stage(540 * scale, 480 * scale, scale) { Still = true };
+        Assert.Null(NativeCode.Verify("2027.01.01.0000.0000", null!, null!, out var problem));
+        Stage.Set(stage.Plugin, "CompatibilityProblem", problem!);
+        stage.Open("Plugins");
+        stage.Shot($"unsupported_{scale * 100:0}");
+        stage.Plugin.StartTrial(Stage.Others[0]);
+        stage.Plugin.StartCapture();
+        stage.Plugin.StartTest(TestOf.Aftercore);
+        Assert.Null(stage.Plugin.Trial);
+        Assert.Null(stage.Plugin.Capture);
+        Assert.Null(stage.Plugin.Test);
+    }
+
+    [Fact]
+    public void Off_allows_observation_but_no_active_test() {
+        using var stage = new Stage();
+        stage.Config.Enabled = false;
+        stage.Plugin.StartTest(TestOf.Aftercore);
+        Assert.Null(stage.Plugin.Test);
+        stage.Plugin.StartCapture();
+        Assert.NotNull(stage.Plugin.Capture);
+    }
+
+    private static readonly string[] Tabs = { "Home", "Advanced", "Stats", "Plugins", "Test" };
 
     [Theory]
     [InlineData(540, 1000, 1)]
@@ -288,6 +345,48 @@ public class WindowTests(ITestOutputHelper output) {
         }
     }
 
+    public static TheoryData<string> PluginStates => new() { "livepose", "all", "one", "quiet", "unreadable", "unnamed", "reading", "with", "off", "without", "on", "costly", "unclear", "crowd", "faster", "elsewhere" };
+
+    [Theory]
+    [MemberData(nameof(PluginStates))]
+    public void Every_state_of_the_plugins_tab_draws(string state) {
+        foreach(var (width, height, scale) in new[] { (540f, 1000f, 1f), (810f, 1400f, 1.5f), (540f, 480f, 1f) }) {
+            using var stage = new Stage(width, height, scale);
+            void Trial(TrialStep step) {
+                stage.Plugin.StartTrial(Stage.Others[0]);
+                Stage.Set(stage.Plugin.Trial!, "Step", step);
+            }
+            void Tried(TrialResult result) {
+                Stage.Set(stage.Plugin, "Tried", ((string, TrialResult)?)("Pose Tool", result));
+                Stage.Set(stage.Plugin, "SavedReport", @"C:\Example\pluginConfigs\Aftercore\reports\plugin_20270101_232543.txt");
+            }
+            switch(state) {
+                case "livepose":
+                    Stage.Set(stage.Watch, "LivePoseOn", true);
+                    stage.Open("Home");
+                    stage.Shot($"home_livepose_{height}");
+                    break;
+                case "all": Stage.Set(stage.Main, "allPlugins", true); break;
+                case "one": stage.Watch.Show(Stage.Others, Stage.Hooked(["PoseTool"], [], [])); break;
+                case "quiet": stage.Numbers(0); break;
+                case "unreadable": stage.Watch.Show(Stage.Others, null); Stage.Set(stage.Watch, "TimesProblem", true); break;
+                case "unnamed": stage.Watch.Show([], Stage.Hooked([], [], [])); break;
+                case "reading": Stage.Set(stage.Watch, "Ready", false); Stage.Set(stage.Watch, "Times", null); stage.Numbers(null); break;
+                case "with": Trial(TrialStep.With); break;
+                case "off": Trial(TrialStep.SwitchOff); break;
+                case "without": Trial(TrialStep.Without); break;
+                case "on": Trial(TrialStep.SwitchOn); stage.Watch.Show(Stage.Others[1..], null); break;
+                case "costly": Tried(new(20.95f, 16.09f, 4.86f, 0.41f, 47.7, 62.2, false)); break;
+                case "unclear": Tried(new(20.95f, 20.8f, 0.15f, 0.41f, 47.7, 48.1, false)); break;
+                case "crowd": Tried(new(20.95f, 16.09f, 4.86f, 0.41f, 47.7, 62.2, true)); break;
+                case "faster": Tried(new(16.1f, 17f, -0.9f, 0.3f, 62.1, 58.8, false)); break;
+                case "elsewhere": stage.Plugin.StartCapture(); break;
+            }
+            stage.Open("Plugins");
+            stage.Shot($"plugins_{state}_{height}");
+        }
+    }
+
     [Fact]
     public void Tooltips_draw_wherever_the_mouse_is() {
         using var stage = new Stage();
@@ -323,7 +422,7 @@ public class WindowTests(ITestOutputHelper output) {
         Stage.Set(stage.Plugin, "Active", (Preset.Maximum, place));
         stage.Open("Home");
         var others = Enum.GetValues<Place>().Where(p => p != place).Select(p => Places.Own(stage.Config, p)).ToArray();
-        // (the second of the five cards: Light)
+        // (the second of the six cards: Light)
         stage.Click(new Vector2(170, 255), stage.Main);
         Assert.Equal((Preset.Light, place), stage.Plugin.Active);
         Assert.Equal(Preset.Light, Places.Own(stage.Config, place));
@@ -345,11 +444,11 @@ public class WindowTests(ITestOutputHelper output) {
     }
 
     [Fact]
-    public void Only_stats_requests_a_full_breakdown() {
+    public void Only_pages_that_show_it_request_a_full_breakdown() {
         using var stage = new Stage();
         foreach(var tab in Tabs) {
             stage.Open(tab);
-            Assert.Equal(tab == "Stats" ? Detail.Parts : Detail.Header, stage.Main.Measurement);
+            Assert.Equal(tab is "Stats" or "Plugins" ? Detail.Parts : Detail.Header, stage.Main.Measurement);
         }
     }
 
@@ -640,6 +739,220 @@ public class WindowTests(ITestOutputHelper output) {
     }
 
     [Fact]
+    public void Max_FPS_comparison_keeps_both_shadow_settings_and_ends_on_consent_loss() {
+        using var stage = new Stage();
+        var plugin = stage.Plugin;
+        Stage.Set(plugin, "Policy", new CharacterPolicy("Penumbra", false, true));
+        plugin.Choose(Preset.Experimental);
+        plugin.StartPhysicsTest(true);
+        Assert.Null(plugin.Test);
+        plugin.SetPhysicsExperiment(Overrides.Nobody);
+        stage.Open("Test");
+        stage.Shot("max_comparison");
+        stage.Click(new(427, 398), stage.Main);
+        var test = Assert.IsType<AbTest>(plugin.Test);
+        var seen = new HashSet<float?>();
+        test.Add(0, default, true);
+        for(var i = 1; i <= test.Steps; i++) {
+            var actual = plugin.Wanted(Overrides.None);
+            Assert.Equal(Presets.Maximum with { PhysicsRange = actual.PhysicsRange }, actual);
+            seen.Add(actual.PhysicsRange);
+            test.Add(i * 10, new(18, 1, 0, 0, 0, 0), true);
+        }
+        Assert.True(seen.SetEquals([null, Overrides.Nobody]));
+        plugin.SetPhysicsExperiment(null);
+        Assert.Null(plugin.Test);
+    }
+
+    [Theory]
+    [InlineData(1, 1200)]
+    [InlineData(1.5f, 950)]
+    [InlineData(1, 480)]
+    public void Memory_and_detailed_results_draw(float scale, int height) {
+        using var stage = new Stage(540 * scale, height * scale, scale) { Still = true };
+        var window = new MemoryWindow();
+        window.Add(default, default(GcCounters));
+        for(var i = 0; i < 50; i++) window.Add(new(20, 1, 0, 0, 0, i < 7 ? 1 : 0), new GcCounters(95_000_000, 6, 1, 0));
+        Stage.Set(stage.Plugin, "memory", window);
+        stage.Open("Stats");
+        stage.Shot($"stats_memory_{height}");
+        var data = new TrialDetails();
+        for(var leg = 0; leg < 3; leg++) {
+            var parts = new float[2 * Breakdown.Count];
+            parts[Breakdown.Bones] = leg == 1 ? 2 : 5;
+            data.Add(new FrameSample(leg == 1 ? 16 : 20, 1, 0, 0, 0, 0, parts) {
+                Allocations = new PhaseBytes(325000, 0, 0, leg == 1 ? 54000 : 1225000)
+            });
+            data.FinishBlock(leg, true);
+        }
+        var result = new TrialResult(20, 16, 4, 0.4f, 50, 62.5, false) { Details = data.Results() };
+        Stage.Set(stage.Plugin, "Tried", ((string, TrialResult)?)("Pose Tool", result));
+        stage.Open("Plugins");
+        stage.Shot($"plugins_detailed_{height}");
+        stage.Mouse = new Vector2(90, 350) * scale;
+        stage.Draw(stage.Main, 2);
+        ImGui.GetIO().MouseWheel = -100;
+        stage.Draw(stage.Main, 10);
+        stage.Mouse = new(-1000);
+        stage.Draw(stage.Main, 2);
+        stage.Shot($"plugins_option_{height}");
+    }
+
+    [Fact]
+    public void Experimental_physics_requires_custom_and_leaves_saved_settings_alone() {
+        using var stage = new Stage();
+        var plugin = stage.Plugin;
+        Stage.Set(plugin, "Policy", new CharacterPolicy("PlayerSync", false, false));
+        var saved = stage.Config.Custom();
+        plugin.SetPhysicsExperiment(Overrides.Nobody);
+        Assert.Null(plugin.ExperimentalPhysics);
+        plugin.Choose(Preset.Custom);
+        plugin.SetPhysicsExperiment(Overrides.OnlyMe);
+        Assert.Equal(Overrides.OnlyMe, plugin.Wanted(saved).PhysicsRange);
+        stage.Config.AlwaysProtectCharacters = true;
+        Assert.Null(plugin.Wanted(saved).PhysicsRange);
+        stage.Config.AlwaysProtectCharacters = false;
+        plugin.StartPhysicsTest();
+        Assert.Equal(2, plugin.Test!.Variants);
+        var test = plugin.Test;
+        var limits = new HashSet<float?>();
+        var frame = new FrameSample(10, 1, 0, 0, 0, 0, null);
+        test.Add(0, frame, true);
+        for(var i = 1; i <= test.Steps; i++) {
+            var actual = plugin.Wanted(new Overrides(Lights: 0, PhysicsRange: 25));
+            Assert.Equal(test.Current.Overrides, actual);
+            limits.Add(actual.PhysicsRange);
+            test.Add(10 * i, frame, true);
+        }
+        Assert.True(limits.SetEquals([null, Overrides.OnlyMe]));
+        plugin.SetPhysicsExperiment(null);
+        Assert.Null(plugin.Test);
+        plugin.SetPhysicsExperiment(5);
+        plugin.StartTest(TestOf.Controls);
+        Assert.Null(plugin.ExperimentalPhysics);
+        Assert.Null(plugin.Wanted(saved).PhysicsRange);
+        plugin.StopTest();
+        plugin.SetPhysicsExperiment(7);
+        plugin.Choose(Preset.Vanilla);
+        Assert.Null(plugin.ExperimentalPhysics);
+        Assert.Equal(saved, stage.Config.Custom());
+    }
+
+    [Theory]
+    [InlineData(1, 1000)]
+    [InlineData(1.5f, 480)]
+    public void Experimental_physics_requires_a_hold(float scale, int height) {
+        using var stage = new Stage(540 * scale, height * scale, scale) { Still = true };
+        Stage.Set(stage.Plugin, "Policy", new CharacterPolicy("Penumbra", false, false));
+        stage.Plugin.Choose(Preset.Custom);
+        stage.Open("Advanced");
+        stage.Shot($"experiment_lock_{height}");
+        stage.Mouse = new Vector2(430, 408) * scale;
+        stage.Draw(stage.Main);
+        stage.Down = true;
+        stage.Draw(stage.Main, 20);
+        stage.Down = false;
+        stage.Draw(stage.Main, 2);
+        Assert.Null(stage.Plugin.ExperimentalPhysics);
+        stage.Down = true;
+        stage.Draw(stage.Main, 55);
+        stage.Down = false;
+        stage.Draw(stage.Main, 3);
+        Assert.Equal(Overrides.OnlyMe, stage.Plugin.ExperimentalPhysics);
+        stage.Shot($"experiment_active_{height}");
+        if(height == 1000) {
+            stage.Click(new(367, 431), stage.Main);
+            Assert.Equal(10f, stage.Plugin.ExperimentalPhysics);
+            stage.Shot("experiment_near");
+            stage.Click(new(492, 431), stage.Main);
+            Assert.Equal(Overrides.Nobody, stage.Plugin.ExperimentalPhysics);
+        }
+        stage.Open("Test");
+        stage.Shot($"experiment_test_{height}");
+        stage.Click(new Vector2(427, 352) * scale, stage.Main);
+        Assert.NotNull(stage.Plugin.Test);
+        stage.Click(new Vector2(427, 181) * scale, stage.Main);
+        Assert.Null(stage.Plugin.Test);
+        Assert.Null(stage.Plugin.ExperimentalPhysics);
+    }
+
+    [Theory]
+    [InlineData("Penumbra", false, false, true)]
+    [InlineData("LightlessSync", false, false, true)]
+    [InlineData("PlayerSync", true, false, false)]
+    [InlineData("PlayerSync", false, true, false)]
+    [InlineData("Group pose or cutscene", false, false, false)]
+    public void The_experimental_preset_alone_never_switches_protected_physics_off(string guard, bool duty, bool always, bool canUnlock) {
+        using var stage = new Stage();
+        var plugin = stage.Plugin;
+        var preset = Presets.Of(Preset.Experimental, stage.Config);
+        Stage.Set(plugin, "Policy", new CharacterPolicy(null, false, false));
+        plugin.Choose(Preset.Experimental);
+        Assert.Equal(Overrides.Nobody, plugin.Wanted(preset).PhysicsRange);
+        Stage.Set(plugin, "Policy", new CharacterPolicy(guard, duty, false));
+        stage.Config.AlwaysProtectCharacters = always;
+        var locked = plugin.Wanted(preset);
+        Assert.Null(locked.PhysicsRange);
+        Assert.Equal((1, 10f, 0), (locked.Cascades, locked.Distance, locked.Lights));
+        plugin.SetPhysicsExperiment(Overrides.Nobody);
+        Assert.Equal(canUnlock ? Overrides.Nobody : null, plugin.Wanted(preset).PhysicsRange);
+    }
+
+    [Theory]
+    [InlineData(Preset.Experimental, Preset.Custom)]
+    [InlineData(Preset.Custom, Preset.Experimental)]
+    [InlineData(Preset.Experimental, Preset.Maximum)]
+    public void Unlocked_physics_never_goes_along_to_another_preset(Preset from, Preset to) {
+        using var stage = new Stage();
+        Stage.Set(stage.Plugin, "Policy", new CharacterPolicy("Penumbra", false, false));
+        stage.Plugin.Choose(from);
+        stage.Plugin.SetPhysicsExperiment(Overrides.Nobody);
+        stage.Plugin.Choose(from);
+        Assert.NotNull(stage.Plugin.ExperimentalPhysics);
+        // (as when another place begins, without a click)
+        typeof(Plugin).GetProperty("Active")!.GetSetMethod(true)!.Invoke(stage.Plugin, [(to, Place.Crowd)]);
+        Assert.Null(stage.Plugin.ExperimentalPhysics);
+    }
+
+    [Theory]
+    [InlineData(1, 1000)]
+    [InlineData(1.5f, 1400)]
+    [InlineData(1, 480)]
+    public void The_experimental_preset_is_unlocked_below_the_cards(float scale, int height) {
+        using var stage = new Stage(540 * scale, height, scale) { Still = true };
+        stage.Open("Home");
+        stage.Click(new Vector2(397, 255) * scale, stage.Main);
+        Assert.Equal(Preset.Experimental, stage.Plugin.Active.Preset);
+        stage.Shot($"experimental_free_{scale * 100:0}_{height}");
+        Stage.Set(stage.Plugin, "Policy", new CharacterPolicy("Penumbra", false, false));
+        stage.Open("Home");
+        stage.Shot($"experimental_lock_{scale * 100:0}_{height}");
+        stage.Mouse = new Vector2(430, 404) * scale;
+        stage.Draw(stage.Main);
+        stage.Down = true;
+        stage.Draw(stage.Main, 20);
+        stage.Down = false;
+        stage.Draw(stage.Main, 2);
+        Assert.Null(stage.Plugin.ExperimentalPhysics);
+        stage.Down = true;
+        stage.Draw(stage.Main, 55);
+        stage.Down = false;
+        stage.Draw(stage.Main, 3);
+        Assert.Equal(Overrides.Nobody, stage.Plugin.ExperimentalPhysics);
+        stage.Shot($"experimental_off_{scale * 100:0}_{height}");
+        stage.Mouse = new Vector2(397, 325) * scale;
+        stage.Draw(stage.Main, 2);
+        stage.Shot($"experimental_tip_{scale * 100:0}_{height}");
+        stage.Mouse = new(-1000);
+        stage.Open("Advanced");
+        stage.Shot($"experimental_advanced_{scale * 100:0}_{height}");
+        stage.Config.AlwaysProtectCharacters = true;
+        stage.Plugin.SetPhysicsExperiment(null);
+        stage.Open("Home");
+        stage.Shot($"experimental_stays_{scale * 100:0}_{height}");
+    }
+
+    [Fact]
     public void Global_shadow_trial_is_independent_of_protected_physics() {
         using var stage = new Stage(540, 1300) { Still = true };
         Stage.Set(stage.Plugin, "Policy", new CharacterPolicy("Penumbra", false, true));
@@ -693,6 +1006,53 @@ public class WindowTests(ITestOutputHelper output) {
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.5f)]
+    public void The_saved_report_can_be_shown_in_Explorer(float scale) {
+        using var stage = new Stage(540 * scale, 1000 * scale, scale) { Still = true };
+        var shown = new System.Collections.Concurrent.BlockingCollection<string>();
+        Stage.Set(stage.Plugin, "reveal", (Action<string>)shown.Add);
+        const string path = @"C:\Example\pluginConfigs\Aftercore\reports\baseline_20270101_185410.txt";
+        Stage.Set(stage.Plugin, "SavedReport", path);
+        Stage.Set(stage.Plugin, "ResultNote", "The main thread was busy for about 74% of the time. A frame cap, the graphics card or other threads may limit what can be gained.");
+        stage.Open("Test");
+        stage.Shot($"saved_{scale * 100:0}");
+        stage.Click(new Vector2(440, stage.Height - 38) * scale, stage.Main);
+        Assert.True(shown.TryTake(out var which, 5000));
+        Assert.Equal(path, which);
+    }
+
+    [Fact]
+    public async Task A_folder_that_cant_be_opened_is_reported() {
+        using var stage = new Stage();
+        Stage.Set(stage.Plugin, "log", Stub.Of<IPluginLog>());
+        Stage.Set(stage.Plugin, "reveal", (Action<string>)(_ => throw new InvalidOperationException()));
+        Stage.Set(stage.Plugin, "SavedReport", @"C:\Example\reports\test.txt");
+        await stage.Plugin.ShowReport();
+        Assert.Contains("could not be opened", stage.Plugin.ResultNote);
+        Stage.Set(stage.Plugin, "reveal", (Action<string>)(_ => { }));
+        await stage.Plugin.ShowReport();
+        Assert.Empty(stage.Plugin.ResultNote);
+    }
+
+    [Fact]
+    public async Task A_late_explorer_error_cannot_change_a_new_measurement() {
+        using var stage = new Stage();
+        using var finish = new ManualResetEventSlim();
+        Stage.Set(stage.Plugin, "log", Stub.Of<IPluginLog>());
+        Stage.Set(stage.Plugin, "reveal", (Action<string>)(_ => {
+            finish.Wait(TimeSpan.FromSeconds(5));
+            throw new IOException();
+        }));
+        Stage.Set(stage.Plugin, "SavedReport", @"C:\Example\reports\test.txt");
+        var old = stage.Plugin.ShowReport();
+        stage.Plugin.StartCapture();
+        finish.Set();
+        await old;
+        Assert.Empty(stage.Plugin.ResultNote);
+    }
+
     [Fact]
     public void Venue_results_survive_a_write_error() {
         using var stage = new Stage();
@@ -705,9 +1065,17 @@ public class WindowTests(ITestOutputHelper output) {
         stage.Shot("venue_failed");
     }
 
-    [Fact]
-    public void The_window_is_cheap() {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_window_is_cheap(bool manyPlugins) {
         using var stage = new Stage();
+        if(manyPlugins) {
+            var many = Enumerable.Range(0, 70).Select(i => new OtherPlugin($"Tool{i}", $"A plugin with the number {i}", true)).ToArray();
+            stage.Watch.Show(many, Stage.Hooked(["Tool1"], ["Tool2"], ["Tool3"]), many.Select(p => (p.Id, 9)).ToArray());
+            Stage.Set(stage.Watch, "Times", many.Select(p => new PluginTime(p.Id, 0.1f, 0.1f)).ToArray());
+            Stage.Set(stage.Main, "allPlugins", true);
+        }
         foreach(var tab in Tabs) {
             stage.Open(tab);
             stage.Draw(stage.Main, 300);
@@ -724,6 +1092,7 @@ public class WindowTests(ITestOutputHelper output) {
             output.WriteLine($"{tab}: {times[200]:0.000} ms a frame, slowest 1% {times[396]:0.000} ms, {bytes / 1024.0:0.0} KB garbage, all of ImGui's own frame included");
             Assert.True(times[200] < 0.4, $"{tab}: {times[200]:0.000} ms");
             Assert.True(bytes < 12 * 1024, $"{tab}: {bytes} bytes a frame");
+            if(manyPlugins && tab == "Plugins") stage.Shot("plugins_many");
         }
     }
 }

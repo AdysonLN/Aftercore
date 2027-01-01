@@ -11,7 +11,7 @@ public class PresetTests {
 
     [Fact]
     public void A_stronger_preset_never_cuts_less() {
-        foreach(var (weaker, stronger) in new[] { (Preset.Light, Preset.Balanced), (Preset.Balanced, Preset.Maximum) }) {
+        foreach(var (weaker, stronger) in new[] { (Preset.Light, Preset.Balanced), (Preset.Balanced, Preset.Maximum), (Preset.Maximum, Preset.Experimental) }) {
             var (a, b) = (Presets.Of(weaker, Fresh), Presets.Of(stronger, Fresh));
             Assert.Equal(b with { NearRange = a.NearRange }, Overrides.Strictest(a, b));
         }
@@ -30,10 +30,25 @@ public class PresetTests {
     [InlineData(Preset.Light)]
     [InlineData(Preset.Balanced)]
     [InlineData(Preset.Maximum)]
+    [InlineData(Preset.Experimental)]
     public void Custom_can_start_from_any_preset(Preset preset) {
         var config = new Configuration { UseCharacters = true, UseVisible = true, UseEffects = true, Physics = PhysicsFor.Nobody };
         config.CopyToCustom(Presets.Of(preset, config));
         Assert.Equal(Presets.Of(preset, config), Presets.Of(Preset.Custom, config));
+    }
+
+    [Fact]
+    public void Experimental_is_Max_FPS_without_any_physics() {
+        Assert.Equal(Presets.Of(Preset.Maximum, Fresh) with { PhysicsRange = Overrides.Nobody }, Presets.Of(Preset.Experimental, Fresh));
+        Assert.Contains("No hair and cloth physics", Presets.Changes(Presets.Of(Preset.Experimental, Fresh)));
+    }
+
+    // They are saved as numbers, so a new preset must not move the others
+    [Fact]
+    public void Saved_presets_keep_their_numbers() {
+        Assert.Equal([0, 1, 2, 3, 4, 5], new[] { Preset.Vanilla, Preset.Light, Preset.Balanced, Preset.Maximum, Preset.Custom, Preset.Experimental }.Select(p => (int)p));
+        Assert.Equal(Enum.GetValues<Preset>().Order(), Presets.All.Order());
+        Assert.Equal(Preset.Custom, JsonConvert.DeserializeObject<Configuration>("""{"Version": 3, "HousePreset": 4}""")!.HousePreset);
     }
 
     // Whoever stands at the edge of the limit loads again and again, with all their mods

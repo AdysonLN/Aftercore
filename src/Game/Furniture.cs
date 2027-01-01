@@ -18,12 +18,14 @@ public sealed unsafe class Furniture {
 
     private readonly List<(nint Effect, float Distance)> found = new();
     private readonly HashSet<nint> hidden = new();
+    // The layout can survive replacement of its graphics object. Only restore the exact pair we changed.
+    private readonly Dictionary<nint, nint> switchedOff = new();
     private int? applied;
     private long scannedAt;
 
     /// <summary>Effects around as of the last look, and how many of them are hidden.</summary>
     public int Total { get; private set; }
-    public int Hidden => hidden.Count;
+    public int Hidden => switchedOff.Count;
 
     /// <summary>Once a frame, on the game's thread.</summary>
     public void Update(int? most) {
@@ -36,15 +38,21 @@ public sealed unsafe class Furniture {
         found.Clear();
         var housing = HousingManager.Instance();
         var self = GameObjectManager.Instance()->Objects.IndexSorted[0].Value;
-        // (nobody there while a house loads or goes: its effects go with it)
-        if(housing != null && housing->IndoorTerritory != null && self != null) {
+        if(housing != null && housing->IndoorTerritory != null) {
+            // Restoring every effect needs no player position.
+            if(self == null && most != null) return;
+            Vector3 from = self == null ? Vector3.Zero : self->Position;
             ref var array = ref housing->IndoorTerritory->FurnitureManager.ObjectManager.ObjectArray;
-            foreach(var each in array.Objects) Look(each.Value, self->Position);
-            Look(array.TempObject, self->Position);      // (the one being moved)
+            foreach(var each in array.Objects) Look(each.Value, from);
+            Look(array.TempObject, from);      // (the one being moved)
         }
         Total = found.Count;
         Choose(found, most ?? int.MaxValue, hidden);
         foreach(var (effect, _) in found) Show((VfxLayoutInstance*)effect, !hidden.Contains(effect));
+        // Forget vanished instances without dereferencing their old addresses.
+        foreach(var effect in switchedOff.Keys)
+            if(!hidden.Contains(effect)) switchedOff.Remove(effect);
+        found.Clear();
     }
 
     private void Look(GameObject* piece, Vector3 from) {
@@ -61,10 +69,19 @@ public sealed unsafe class Furniture {
         }
     }
 
-    // What the game wants stays in IsActive, which isn't touched: so there's nothing to remember that could get lost.
-    private static void Show(VfxLayoutInstance* effect, bool show) {
-        ref var flags = ref effect->GraphicsObject->Flags;
-        flags = (byte)(show ? flags | Visible : flags & ~Visible);
+    // Only what was switched off here is switched on here: the game also does it, and showing those costs time.
+    internal void Show(VfxLayoutInstance* effect, bool show) {
+        var graphics = effect->GraphicsObject;
+        ref var flags = ref graphics->Flags;
+        var key = (nint)effect;
+        if(show) {
+            if(switchedOff.Remove(key, out var previous) && previous == (nint)graphics) flags |= Visible;
+        } else if((flags & Visible) != 0) {
+            switchedOff[key] = (nint)graphics;
+            flags = (byte)(flags & ~Visible);
+        } else if(switchedOff.TryGetValue(key, out var previous) && previous != (nint)graphics) {
+            switchedOff.Remove(key);
+        }
     }
 
     /// <summary>Leaves the farthest in <paramref name="hidden"/>, all but <paramref name="most"/>. Ones that are shown have a head start, so two at the same distance don't take turns.</summary>

@@ -150,6 +150,52 @@ public class TestSceneTests {
         Assert.Contains("typical 120.0 skeletons/frame, 3.000 ms preparing, 4.000 ms for the rest", capture.Report(default(ReportScene) with { Zone = 1 }));
     }
 
+    [Theory]
+    [InlineData(40, "other threads | typical 40.0 skeletons/frame, 2.500 ms added up")]
+    [InlineData(0, "the watched function never ran")]
+    public void The_inspector_tells_other_threads_from_nothing_seen(int others, string expected) {
+        var capture = new BaselineCapture();
+        for(var i = 0; i <= 200; i++)
+            capture.Add(i * 0.1, new FrameSample(20, 1, 0, 0, 0, 0, new float[2 * Breakdown.Count]) { Preparation = new(0, 0, others, others / 16f) }, true, default, default);
+        Assert.Contains(expected, capture.Report(default(ReportScene) with { Zone = 1 }));
+    }
+
+    [Fact]
+    public void Skeletons_prepared_on_other_threads_are_counted_apart() {
+        var profiler = (Profiler)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Profiler));
+        profiler.Prepared(System.Diagnostics.Stopwatch.Frequency / 1000, true);
+        Parallel.For(0, 1000, _ => profiler.Prepared(System.Diagnostics.Stopwatch.Frequency / 1000, false));
+        Assert.Equal(new PhysicsPreparation(1, 1, 1000, 1000), profiler.TakePreparation());
+        Assert.Equal(default, profiler.TakePreparation());
+    }
+
+    [Fact]
+    public void Worker_counts_and_time_always_land_in_the_same_frame() {
+        var profiler = (Profiler)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Profiler));
+        const int calls = 100_000;
+        var ticks = System.Diagnostics.Stopwatch.Frequency / 1000;
+        var worker = Task.Run(() => {
+            for(var i = 0; i < calls; i++) profiler.Prepared(ticks, false);
+        });
+        var total = 0;
+        do {
+            var sample = profiler.TakePreparation();
+            Assert.Equal(sample.OtherSkeletons, sample.OtherMs, 2);
+            total += sample.OtherSkeletons;
+        } while(!worker.IsCompleted);
+        var last = profiler.TakePreparation();
+        Assert.Equal(last.OtherSkeletons, last.OtherMs, 2);
+        Assert.Equal(calls, total + last.OtherSkeletons);
+    }
+
+    // Everything but the commands is missing on purpose: nothing else may be asked before.
+    [Fact]
+    public void A_second_copy_refuses_to_start() {
+        var commands = Stub.Of<Dalamud.Plugin.Services.ICommandManager>(("AddHandler", () => false));
+        var error = Assert.Throws<InvalidOperationException>(() => new Plugin(null!, commands, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
+        Assert.Contains("Another copy of Aftercore", error.Message);
+    }
+
     [Fact]
     public void Everything_is_compiled_before_the_window_can_be_opened() => Assert.True(Warmup.Run() > 1000);
 }

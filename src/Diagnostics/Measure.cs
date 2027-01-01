@@ -3,14 +3,14 @@ namespace Aftercore;
 [Flags]
 internal enum TimingGaps { None = 0, Cycles = 1, Present = 2, Phases = 4, Render = 8, Views = 16, Bones = 32, Commands = 64, RenderThread = 128 }
 
-/// <summary>How many skeletons the main thread prepared for hair and cloth physics, one after another, and how long it took.</summary>
-internal readonly record struct PhysicsPreparation(int Skeletons, float Ms);
+/// <summary>How many skeletons were prepared for hair and cloth physics and how long it took: on the main thread, and on all others together.</summary>
+internal readonly record struct PhysicsPreparation(int Skeletons, float Ms, int OtherSkeletons = 0, float OtherMs = 0);
 
 /// <summary>One frame. Busy is the share of it the main thread was running, or -1 when unknown.</summary>
 public readonly record struct FrameSample(float Ms, float Busy, float RenderMs, float MainViewMs, float LightViewsMs, float GcMs, float[]? Parts = null, bool Acted = true, int Reloads = 0, float? PresentWait = null) {
     public int? BoneCalls { get; init; }
     public int? LampViewCalls { get; init; }
-    /// <summary>Waiting for the game's render thread to finish the picture before, when the phases aren't measured.</summary>
+    /// <summary>The waiting part of the hand-over to the game's render thread, when the phases aren't measured.</summary>
     public float? RenderWait { get; init; }
     internal PhysicsPreparation? Preparation { get; init; }
     internal PhaseBytes? Allocations { get; init; }
@@ -44,6 +44,8 @@ public readonly record struct Summary(int Frames, float MedianMs, float P99Ms, f
     public float P95Ms { get; init; }
     public int OverBudget { get; init; }
     internal TimingGaps Missing { get; init; }
+    /// <summary>Average of a frame, only while that is counted.</summary>
+    internal PhaseBytes? Allocations { get; init; }
 
     public static Summary Of(IReadOnlyCollection<FrameSample> frames, float budgetMs = float.PositiveInfinity) {
         if(frames.Count == 0) return default;
@@ -53,7 +55,12 @@ public readonly record struct Summary(int Frames, float MedianMs, float P99Ms, f
         int count = 0, known = 0, acted = 0, returns = 0, late = 0;
         double total = 0, busy = 0, render = 0, main = 0, lights = 0, gc = 0;
         var missing = TimingGaps.None;
+        var (bytes, counted) = (default(PhaseBytes), 0);
         foreach(var frame in frames) {
+            if(frame.Allocations is { } b) {
+                bytes = new(bytes.Hud + b.Hud, bytes.Animation + b.Animation, bytes.Physics + b.Physics, bytes.Bones + b.Bones, bytes.Drawing + b.Drawing);
+                counted++;
+            }
             missing |= frame.Missing;
             if(frame.Parts is { } sample) {
                 parts ??= new float[Breakdown.Count * 2];
@@ -80,7 +87,8 @@ public readonly record struct Summary(int Frames, float MedianMs, float P99Ms, f
         return new Summary(count, Percentile(ms, 0.5f), Percentile(ms, 0.99f), (float)(1000 * count / total),
             known == 0 ? -1 : (float)(busy / known), (float)(render / count), (float)(main / count),
             (float)(lights / count), (float)(gc / count), parts,
-            acted / (float)count, returns) { P95Ms = Percentile(ms, 0.95f), OverBudget = late, Missing = missing };
+            acted / (float)count, returns) { P95Ms = Percentile(ms, 0.95f), OverBudget = late, Missing = missing,
+            Allocations = counted == 0 ? null : new(bytes.Hud / counted, bytes.Animation / counted, bytes.Physics / counted, bytes.Bones / counted, bytes.Drawing / counted) };
     }
 
     public static float Percentile(ReadOnlySpan<float> sorted, float at) {
@@ -94,7 +102,9 @@ public readonly record struct Summary(int Frames, float MedianMs, float P99Ms, f
 /// <param name="Measure">How closely it's measured meanwhile, to find out what the measuring costs.</param>
 public readonly record struct Variant(string Name, Overrides Overrides, Detail Measure = Detail.Parts);
 
-public readonly record struct SceneCounts(int Shown, int Total, int Resting);
+public readonly record struct SceneCounts(int Shown, int Total, int Resting) {
+    internal static bool Changed(double least, double most) => most - least > Math.Max(3, 0.1 * most);
+}
 
 internal readonly record struct TestRun(int Round, int Index, Variant Variant, Summary Summary, float Saved,
     float Shown, float Total, float Resting);
@@ -102,9 +112,12 @@ internal readonly record struct TestRun(int Round, int Index, Variant Variant, S
 /// <summary>Saved is milliseconds a frame against the same round's baseline (above 0: faster); Margin is its 95% range.</summary>
 public readonly record struct VariantResult(string Name, float MedianMs, float P99Ms, float Busy, float RenderMs, float Saved, float Margin, float[]? Parts, float Acted = 1, int Reloads = 0) {
     public double Fps { get; init; }
+    public float P95Ms { get; init; }
+    public bool CrowdChanged { get; init; }
+    public bool TailRegression { get; init; }
     /// <summary>There was hardly anything it could change, so it says nothing about the setting.</summary>
     public bool Idle => Acted < 0.5f;
-    public bool Clear => !Idle && MathF.Abs(Saved) > Margin && MathF.Abs(Saved) >= 0.05f;
+    public bool Clear => !Idle && !CrowdChanged && !TailRegression && MathF.Abs(Saved) > Margin && MathF.Abs(Saved) >= 0.05f;
 }
 
 /// <summary>
@@ -212,10 +225,34 @@ public sealed class AbTest {
             var busy = runs.Where(r => r.Busy >= 0).Select(r => r.Busy).DefaultIfEmpty(-1).Average();
             all[v] = new(variants[v].Name, runs.Average(r => r.MedianMs), runs.Average(r => r.P99Ms), busy,
                 runs.Average(r => r.RenderMs), saved.Average(), v == 0 ? 0 : Margin(saved), Breakdown.Average(runs.Select(r => r.Parts)), runs.Average(r => r.Acted), runs.Sum(r => r.Reloads)) {
-                Fps = runs.Sum(r => r.Frames) / runs.Sum(r => r.Frames / (double)r.Fps)
+                Fps = runs.Sum(r => r.Frames) / runs.Sum(r => r.Frames / (double)r.Fps),
+                P95Ms = runs.Average(r => r.P95Ms),
+                CrowdChanged = v != 0 && PopulationChanged(v),
+                TailRegression = v != 0 && saved.Average() > 0 &&
+                    (Regressed(v, static s => s.P95Ms) || Regressed(v, static s => s.P99Ms))
             };
         }
         return all;
+    }
+
+    private bool PopulationChanged(int variant) {
+        // A draw limit intentionally changes Shown. Total still describes the scene.
+        var useTotal = variants[0].Overrides.Visible != null || variants[variant].Overrides.Visible != null;
+        double Population(int i) => (useTotal ? counts[i].Total : counts[i].Shown) / (double)results[i / variants.Length, order[i]].Frames;
+        for(var start = 0; start < order.Length; start += variants.Length) {
+            var a = Population(Array.IndexOf(order, 0, start, variants.Length));
+            var b = Population(Array.IndexOf(order, variant, start, variants.Length));
+            if(SceneCounts.Changed(Math.Min(a, b), Math.Max(a, b))) return true;
+        }
+        return false;
+    }
+
+    // A single outlier should not veto an otherwise repeatable gain.
+    private bool Regressed(int variant, Func<Summary, float> percentile) {
+        var changes = new float[rounds];
+        for(var i = 0; i < rounds; i++)
+            changes[i] = percentile(results[i, variant]) - percentile(results[i, 0]);
+        return changes.Average() > Margin(changes);
     }
 
     // Student's t, 95% two-sided, by degrees of freedom from 1

@@ -1,12 +1,13 @@
 namespace Aftercore;
 
 /// <summary>
-/// The controls write to places found by hand in one version of the game. After a patch they stay off until someone switches
-/// them on again, and nothing at all is changed while the version isn't known.
+/// Only the verified build may use native code. A saved version records the player's last session, not compatibility.
 /// </summary>
 internal static class GameVersion {
     /// <summary>The version everything here was found in.</summary>
     public const string Built = "2026.11.25.0000.0000";
+
+    public static bool Supports(string? version) => string.Equals(version?.Trim(), Built, StringComparison.Ordinal);
 
     /// <returns>Null while the version can't be read. True when Aftercore was on for another version, and is off now.</returns>
     public static bool? Check(Configuration config, string? version) {

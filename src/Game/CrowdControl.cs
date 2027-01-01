@@ -28,7 +28,7 @@ public sealed unsafe class CrowdControl : IDisposable {
     // Runs once a frame for every body and weapon, on any of the game's threads.
     private const string QueuePhysicsSignature = "40 53 55 56 48 83 EC 50 48 8B 2D ?? ?? ?? ?? 4C 8D 91 20 01 00 00";
 
-    private readonly ISigScanner scanner;
+    private nint queuePhysics;
     private readonly IGameInteropProvider interop;
     private volatile PhysicsRest? resting;
     private Hook<QueuePhysicsDelegate>? physicsHook;
@@ -47,21 +47,19 @@ public sealed unsafe class CrowdControl : IDisposable {
     /// <summary>Bodies and weapons whose physics rested in the last frame.</summary>
     public int Resting { get; private set; }
 
-    public CrowdControl(ISigScanner scanner, IGameInteropProvider interop) {
-        this.scanner = scanner;
-        this.interop = interop;
+    internal CrowdControl(IGameInteropProvider interop) => this.interop = interop;
+
+    internal void Initialize(NativeCode code) {
+        queuePhysics = code.Unique(QueuePhysicsSignature);
+        if(queuePhysics == 0 || !code.Contains((nint)BoneSimulator.MemberFunctionPointers.Reset))
+            PhysicsProblem = "Could not identify the physics functions uniquely.";
     }
 
     private bool StartPhysics() {
-        if(PhysicsProblem != null) return false;
+        if(PhysicsProblem != null || queuePhysics == 0) return false;
         try {
-            if(physicsHook == null) {
-                if(!scanner.TryScanText(QueuePhysicsSignature, out var queue) || BoneSimulator.MemberFunctionPointers.Reset == null) {
-                    PhysicsProblem = "Not found in this game version.";
-                    return false;
-                }
-                Volatile.Write(ref physicsHook, interop.HookFromAddress<QueuePhysicsDelegate>(queue, QueuePhysics));
-            }
+            if(physicsHook == null)
+                Volatile.Write(ref physicsHook, interop.HookFromAddress<QueuePhysicsDelegate>(queuePhysics, QueuePhysics));
             if(!physicsHook.IsEnabled) physicsHook.Enable();
             resting ??= new PhysicsRest();
             return true;
@@ -117,7 +115,7 @@ public sealed unsafe class CrowdControl : IDisposable {
     }
 
     /// <summary>Once a frame, on the game's thread, before the game updates its characters.</summary>
-    public void Update(in Overrides wanted, bool protectCharacters) {
+    public void Update(in Overrides wanted, bool protectCharacters, bool experimentalPhysics = false) {
         var manager = GameObjectManager.Instance();
         // (a few times a second is enough, and it's the most expensive thing here)
         if(Stopwatch.GetElapsedTime(countedAt).TotalMilliseconds > 250) {
@@ -128,11 +126,11 @@ public sealed unsafe class CrowdControl : IDisposable {
 
         // (back to the game's own first, to only ever lower it)
         limit.Set(ref manager->DrawLimitOverride, null);
-        if(protectCharacters) {
+        if(protectCharacters && (!experimentalPhysics || wanted.PhysicsRange == null)) {
             if(resting != null) StopPhysics();
             return;
         }
-        if(wanted.Visible is { } most && most < manager->GetDrawLimit()) limit.Set(ref manager->DrawLimitOverride, most);
+        if(!protectCharacters && wanted.Visible is { } most && most < manager->GetDrawLimit()) limit.Set(ref manager->DrawLimitOverride, most);
 
         if(wanted.PhysicsRange == null && resting == null) return;
         var self = manager->Objects.IndexSorted[0].Value;

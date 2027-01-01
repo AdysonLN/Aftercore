@@ -14,9 +14,12 @@ internal readonly record struct CaptureContext(HotbarState Standard, HotbarState
     private static readonly string[] CrossNames = ["_ActionCross", "_ActionDoubleCrossL", "_ActionDoubleCrossR"];
 
     // Read only at capture boundaries on the framework thread. No addon pointer escapes this method.
-    public static CaptureContext Read(IGameGui gui) => new(
-        Count(gui, StandardNames), Count(gui, CrossNames),
-        GC.GetTotalAllocatedBytes(), GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2));
+    public static CaptureContext Read(IGameGui gui) {
+        var standard = Count(gui, StandardNames);
+        var cross = Count(gui, CrossNames);
+        var gc = GcCounters.Read();
+        return new(standard, cross, gc.Bytes, gc.Gen0, gc.Gen1, gc.Gen2);
+    }
 
     private static unsafe HotbarState Count(IGameGui gui, string[] names) {
         int loaded = 0, visible = 0;

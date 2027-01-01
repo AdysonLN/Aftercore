@@ -4,18 +4,22 @@ using Microsoft.Win32;
 namespace Aftercore;
 
 /// <summary>What the numbers in a report were measured on. Only ever written into that file.</summary>
-internal static class Hardware {
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DisplayDevice {
-        public int Size;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Description;
-        public int State;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key;
+internal static unsafe partial class Hardware {
+    // DISPLAY_DEVICEW stores all four UTF-16 strings inline.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DisplayDevice {
+        public const int DescriptionLength = 128;
+        public uint Size;
+        public fixed ushort Name[32];
+        public fixed ushort Description[DescriptionLength];
+        public uint State;
+        public fixed ushort Id[128];
+        public fixed ushort Key[128];
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool EnumDisplayDevicesW(string? device, uint index, ref DisplayDevice found, uint flags);
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EnumDisplayDevicesW(string? device, uint index, ref DisplayDevice found, uint flags);
 
     public static string Cpu { get; } = ReadCpu();
     /// <summary>The one the main screen is connected to.</summary>
@@ -33,10 +37,14 @@ internal static class Hardware {
     }
 
     private static string ReadGpu() {
-        const int primary = 4;
-        var device = new DisplayDevice { Size = Marshal.SizeOf<DisplayDevice>() };
-        for(uint i = 0; EnumDisplayDevicesW(null, i, ref device, 0); i++)
-            if((device.State & primary) != 0) return device.Description;
+        const uint primary = 4;
+        var device = new DisplayDevice { Size = (uint)sizeof(DisplayDevice) };
+        for(uint i = 0; EnumDisplayDevicesW(null, i, ref device, 0); i++) {
+            if((device.State & primary) == 0) continue;
+            var description = new ReadOnlySpan<char>(device.Description, DisplayDevice.DescriptionLength);
+            var end = description.IndexOf('\0');
+            return (end < 0 ? description : description[..end]).ToString();
+        }
         return "unknown";
     }
 }

@@ -14,7 +14,7 @@ internal readonly record struct ShadowOwner(nint Actor, uint Entity, nint Draw, 
 // Publish the range and its reference point together. Worker callbacks never read a partially updated vector.
 internal sealed record PhysicsLimit(float Range, Vector3 Center, nint Owner, nint Posed) {
     public bool Rests(nint module, Vector3 position) => Range < 0 ||
-        (Range == 0 ? module != Owner && module != Posed : Vector3.DistanceSquared(position, Center) > Range * Range);
+        (Range == 0 ? Owner != 0 && module != Owner && module != Posed : Vector3.DistanceSquared(position, Center) > Range * Range);
 }
 
 // A new instance isolates callbacks from a previous scene even if a worker finishes late.

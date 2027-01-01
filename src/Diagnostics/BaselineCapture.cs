@@ -67,6 +67,7 @@ internal sealed class BaselineCapture {
         AppendCalls(text, "Shared bone processing", Breakdown.Bones, split, f => f.BoneCalls);
         AppendCalls(text, "Lamp views", Breakdown.LightViews, split, f => f.LampViewCalls);
         AppendPreparation(text, split);
+        text.AppendLine("Active is time the processor worked, which includes checking again and again whether another thread is done. Wait is time it slept.");
         text.AppendLine("phase,typicalActive,slowActive,activeDelta,typicalWait,slowWait");
         static float Active(float[] parts, int i) => parts[i] - parts[i + Breakdown.Count];
         foreach(var i in Enumerable.Range(0, Breakdown.Count).OrderByDescending(i => Active(slow, i) - Active(typical, i))) {
@@ -89,6 +90,7 @@ internal sealed class BaselineCapture {
         Row("HUD input, update and drawing", b => b.Hud);
         Row("Skeleton animation, positions and drivers", b => b.Animation);
         Row("Hair and cloth physics", b => b.Physics);
+        Row("Drawing, everything but the views and bones", b => b.Drawing);
         if((missing & TimingGaps.Bones) == 0) Row("Shared bone processing", b => b.Bones);
 
         void Row(string name, Func<PhaseBytes, long> select) {
@@ -106,23 +108,31 @@ internal sealed class BaselineCapture {
 
     // The jobs, the waiting for them and other plugins' work around it are the rest of that phase.
     private void AppendPreparation(StringBuilder text, int split) {
-        const int phase = 25;
         if(frames.Any(f => f.Preparation == null)) {
             text.AppendLine("Physics preparation | unavailable");
             return;
         }
-        string Group(int from, int to) {
-            double skeletons = 0, prepared = 0, rest = 0;
+        string Group(int from, int to, bool main) {
+            double skeletons = 0, prepared = 0, rest = 0, others = 0, elsewhere = 0;
             for(var i = from; i < to; i++) {
                 var work = frames[i].Preparation.GetValueOrDefault();
                 skeletons += work.Skeletons;
                 prepared += work.Ms;
-                rest += frames[i].Parts![phase] - work.Ms;
+                rest += frames[i].Parts![Breakdown.Physics] - work.Ms;
+                others += work.OtherSkeletons;
+                elsewhere += work.OtherMs;
             }
             var n = (double)(to - from);
-            return FormattableString.Invariant($"{skeletons / n:F1} skeletons/frame, {prepared / n:F3} ms preparing, {rest / n:F3} ms for the rest of the phase");
+            return main
+                ? FormattableString.Invariant($"{skeletons / n:F1} skeletons/frame, {prepared / n:F3} ms preparing, {rest / n:F3} ms for the rest of the phase")
+                : FormattableString.Invariant($"{others / n:F1} skeletons/frame, {elsewhere / n:F3} ms added up over all threads");
         }
-        text.AppendLine($"Physics preparation on the main thread | typical {Group(0, split)} | slow {Group(split, frames.Count)}");
+        if(frames.All(f => f.Preparation is { Skeletons: 0, OtherSkeletons: 0 })) {
+            text.AppendLine("Physics preparation | the watched function never ran, so its share of the phase is unknown");
+            return;
+        }
+        text.AppendLine($"Physics preparation on the main thread | typical {Group(0, split, true)} | slow {Group(split, frames.Count, true)}");
+        text.AppendLine($"Physics preparation on other threads | typical {Group(0, split, false)} | slow {Group(split, frames.Count, false)}");
     }
 
     private void AppendCalls(StringBuilder text, string label, int phase, int split, Func<FrameSample, int?> calls) {

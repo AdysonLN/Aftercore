@@ -3,32 +3,41 @@ using Dalamud.Interface;
 namespace Aftercore;
 
 /// <summary>How much to give up for FPS. Vanilla changes nothing at all; Custom is what the Advanced tab says.</summary>
-public enum Preset { Vanilla, Light, Balanced, Maximum, Custom }
+// (saved by number: a new one goes to the end, and All has the order they are shown in)
+public enum Preset { Vanilla, Light, Balanced, Maximum, Custom, Experimental }
 
 public static class Presets {
-    public static readonly Preset[] All = { Preset.Vanilla, Preset.Light, Preset.Balanced, Preset.Maximum, Preset.Custom };
+    public static readonly Preset[] All = { Preset.Vanilla, Preset.Light, Preset.Balanced, Preset.Maximum, Preset.Experimental, Preset.Custom };
 
     // (the shadow values are the ones measured in game: 40 yalms and no lamps saved over 1 ms each)
     // None of them limits the characters. The game takes the nearest anew every frame and unloads the rest, so whoever walks
     // around at the edge loads again and again, and sync plugins put their mods on again every time.
     private static readonly Overrides Light = new(Distance: 80, Lights: 1, PhysicsRange: 25, Effects: 15);
     private static readonly Overrides Balanced = new(Distance: 40, Lights: 0, PhysicsRange: 10, Effects: 6);
-    private static readonly Overrides Maximum = new(Cascades: 1, Distance: 10, Lights: 0, Characters: CharacterShadows.Nobody, PhysicsRange: Overrides.OnlyMe, Effects: 0);
+    internal static readonly Overrides Maximum = new(Cascades: 1, Distance: 10, Lights: 0, Characters: CharacterShadows.Nobody, PhysicsRange: Overrides.OnlyMe, Effects: 0);
+    // (with Penumbra or a sync client the policy takes the physics out again, until the player unlocks it for one area)
+    private static readonly Overrides Experimental = Maximum with { PhysicsRange = Overrides.Nobody };
 
     public static Overrides Of(Preset preset, Configuration config) => preset switch {
         Preset.Light => Light,
         Preset.Balanced => Balanced,
         Preset.Maximum => Maximum,
+        Preset.Experimental => Experimental,
         Preset.Custom => config.Custom(),
         _ => Overrides.None,
     };
 
-    public static string Name(Preset preset) => preset == Preset.Maximum ? "Max FPS" : preset.ToString();
+    public static string Name(Preset preset) => preset switch {
+        Preset.Maximum => "Max FPS",
+        Preset.Experimental => "Max FPS - Experimental",
+        _ => preset.ToString(),
+    };
 
     public static FontAwesomeIcon Icon(Preset preset) => preset switch {
         Preset.Light => FontAwesomeIcon.Feather,
         Preset.Balanced => FontAwesomeIcon.BalanceScale,
         Preset.Maximum => FontAwesomeIcon.Bolt,
+        Preset.Experimental => FontAwesomeIcon.Vial,
         Preset.Custom => FontAwesomeIcon.SlidersH,
         _ => FontAwesomeIcon.Leaf,
     };
@@ -37,6 +46,7 @@ public static class Presets {
         Preset.Light => "Hard to notice. Trims what's far away.",
         Preset.Balanced => "Good for every day. No shadows from lamps, and less of what's far away.",
         Preset.Maximum => "Minimal shadows and no furniture effects in houses.",
+        Preset.Experimental => "Max FPS, and hair and cloth hang still on everyone, where it's allowed.",
         Preset.Custom => "Your own mix from the Advanced tab.",
         _ => "The game exactly as you set it up. Nothing is changed.",
     };

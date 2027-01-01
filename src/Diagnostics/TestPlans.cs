@@ -19,6 +19,16 @@ internal readonly record struct TestScene(Overrides Shadows, bool OverLimit) {
 }
 
 internal sealed class TestPlans(Configuration config) {
+    public static Variant[] Physics(CharacterPolicy policy, float range, bool maxFps = false) {
+        var common = maxFps ? policy.Filter(Presets.Maximum) : Overrides.None;
+        var baseline = new Variant(maxFps ? "Max FPS" : "Game physics", common);
+        var limit = policy.Filter(common, range);
+        if(!policy.CanExperiment || maxFps && range != Overrides.Nobody) return [baseline];
+        if(maxFps) return [baseline, new("Experimental", limit)];
+        var name = range switch { Overrides.OnlyMe => "Only me", Overrides.Nobody => "No physics", _ => $"Within {range:0} yalms" };
+        return [baseline, new(name, limit)];
+    }
+
     private Variant[] PresetVariants() => Presets.All
         .Select(p => new Variant(Presets.Name(p), Presets.Of(p, config))).ToArray();
 
@@ -48,7 +58,7 @@ internal sealed class TestPlans(Configuration config) {
     private static Variant[] OwnVariants() => new Variant[] {
         new("Aftercore resting", Overrides.None, Detail.Waits),
         new("Controls working", new Overrides(Distance: 1e6f, PhysicsRange: 1e6f, Effects: int.MaxValue), Detail.Waits),
-        new("Stats measuring", Overrides.None),
+        new("Detailed profiling", Overrides.None),
     };
 
     private Variant[] Requested(TestOf what) => what switch {
