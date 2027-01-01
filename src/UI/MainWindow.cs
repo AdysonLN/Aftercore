@@ -8,21 +8,22 @@ using Dalamud.Interface.Windowing;
 namespace Aftercore;
 
 public sealed partial class MainWindow : Window, IDisposable {
-    private static readonly (Place Place, FontAwesomeIcon Icon, string Name, string Short, string About)[] Rules = {
+    private static readonly (Place Place, FontAwesomeIcon Icon, string Name, string Short, string About)[] Rules = [
         (Place.Pose, FontAwesomeIcon.Camera, "Group pose", "While you take pictures", "Hair and shadows are on show there, so vanilla is a good choice."),
         (Place.Cutscene, FontAwesomeIcon.Film, "Cutscenes", "Story scenes, in duties too", "Vanilla shows them as they were made."),
         (Place.Duty, FontAwesomeIcon.Dungeon, "Duties", "Dungeons, trials and raids", "Everything you queue for. Characters are never hidden there, whatever the preset says, so you can't miss an enemy."),
         (Place.House, FontAwesomeIcon.Home, "Houses", "Apartments and workshops too", "Inside houses, apartments, private chambers and company workshops."),
         (Place.Crowd, FontAwesomeIcon.Users, "Crowds", "", "Players, creatures and townsfolk around you. Once it's crowded, it stays on until it's been clearly emptier for five seconds."),
-    };
+    ];
     private static readonly Configuration Fresh = new();
     private static readonly string[] PresetNames = Presets.All.Select(Presets.Name).ToArray();
     private static readonly string[] RuleNames = PresetNames.Prepend("Same as elsewhere").ToArray();
-    private static readonly string[] ShadowNames = { "Nobody", "Near me" }, PhysicsNames = { "Near me", "Only me", "Nobody" };
-    private static readonly string[] Pages = { "Home", "Advanced", "Stats", "Plugins", "Test" };
-    private static readonly FontAwesomeIcon[] PageIcons = { FontAwesomeIcon.Home, FontAwesomeIcon.SlidersH, FontAwesomeIcon.ChartBar, FontAwesomeIcon.Plug, FontAwesomeIcon.Flask };
+    private static readonly string[] ShadowNames = ["Nobody", "Near me"], PhysicsNames = ["Near me", "Only me", "Nobody"];
+    private static readonly string[] Pages = ["Home", "Advanced", "Stats", "Plugins", "Test"];
+    private static readonly FontAwesomeIcon[] PageIcons = [FontAwesomeIcon.Home, FontAwesomeIcon.SlidersH, FontAwesomeIcon.ChartBar, FontAwesomeIcon.Plug, FontAwesomeIcon.Flask];
     private const float Width = 540, Shortest = 320;
-    private const int FewParts = 8, PluginsPage = 3;
+    private const int FewParts = 8;
+    private const int HomePage = 0, AdvancedPage = 1, StatsPage = 2, PluginsPage = 3;
 
     private readonly Plugin plugin;
     private readonly TitleBarButton closeButton, foldButton;
@@ -38,15 +39,15 @@ public sealed partial class MainWindow : Window, IDisposable {
     private float[]? groups;
     private Part[]? rows;
     private (int, int, CharacterPolicy, Overrides, CharacterShadows, float, TestScene) testsFor;
-    private readonly List<string> leftOut = new();
+    private readonly List<string> leftOut = [];
     private readonly string[] testLabels = new string[Enum.GetValues<TestOf>().Length];
 
     public IFontHandle Big { get; }
     /// <summary>Open, and not folded up or hidden with the game's interface.</summary>
     public bool Looking => IsOpen && Environment.TickCount64 - drawnAt < 500;
-    internal Detail Measurement => page is 2 or PluginsPage ? Detail.Parts : Detail.Header;
+    internal Detail Measurement => page is StatsPage or PluginsPage ? Detail.Parts : Detail.Header;
     internal bool LookingAtPlugins => Looking && page == PluginsPage;
-    internal bool LookingAtStats => Looking && page == 2;
+    internal bool LookingAtStats => Looking && page == StatsPage;
 
     public MainWindow(Plugin plugin, IFontAtlas fonts) : base("Aftercore", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse) {
         this.plugin = plugin;
@@ -154,14 +155,14 @@ public sealed partial class MainWindow : Window, IDisposable {
             if(Theme.Notice(FontAwesomeIcon.ExclamationTriangle, Theme.Warning, "Experimental physics may cause crashes",
                 $"Physics calls skipped last frame: {plugin.Crowd.Resting}", "End experiment"))
                 plugin.SetPhysicsExperiment(null);
-        } else if(plugin.Policy.Guard is { } reason && page is not (2 or PluginsPage)) {
+        } else if(plugin.Policy.Guard is { } reason && page is not (StatsPage or PluginsPage)) {
             Theme.Notice(FontAwesomeIcon.ShieldAlt, Theme.Quiet, $"Character protection is on: {reason}");
             Theme.Tip("Character protection", "Physics limits, character limits and nearby-only shadows are paused. Your choices stay saved. Global shadows remain available.");
         }
         switch(page) {
-            case 0: DrawHome(); break;
-            case 1: DrawAdvanced(); break;
-            case 2: DrawStats(); break;
+            case HomePage: DrawHome(); break;
+            case AdvancedPage: DrawAdvanced(); break;
+            case StatsPage: DrawStats(); break;
             case PluginsPage:
                 DrawPlugins();
                 ImGui.Dummy(new Vector2(0, 2 * Theme.Scale));
@@ -269,7 +270,7 @@ public sealed partial class MainWindow : Window, IDisposable {
         DrawPhysicsUnlock();
         if((plugin.Crowd.PhysicsProblem ?? plugin.Shadows.Problem) != null) {
             ImGui.Dummy(new Vector2(0, 2 * Theme.Scale));
-            if(Theme.Notice(FontAwesomeIcon.ExclamationTriangle, Theme.Bad, "Part of it doesn't work", "Not found in this version of the game.", "Show which")) page = 1;
+            if(Theme.Notice(FontAwesomeIcon.ExclamationTriangle, Theme.Bad, "Part of it doesn't work", "Not found in this version of the game.", "Show which")) page = AdvancedPage;
         }
 
         if(plugin.Watch.LivePoseOn) {
@@ -406,8 +407,8 @@ public sealed partial class MainWindow : Window, IDisposable {
             Theme.Section("Custom preset");
             var end = ImGui.GetCursorPos();
             var wide = ImGui.GetContentRegionAvail().X;
-            ImGui.SetCursorPos(new Vector2(end.X + wide - 186 * Theme.Scale, end.Y - ImGui.GetTextLineHeight() - 14 * Theme.Scale));
-            if(Theme.Hold("Hold to reset this tab", "Reset", 186 * Theme.Scale)) {
+            ImGui.SetCursorPos(new Vector2(end.X + wide - ValueWidth, end.Y - ImGui.GetTextLineHeight() - 14 * Theme.Scale));
+            if(Theme.Hold("Hold to reset this tab", "Reset", ValueWidth)) {
                 plugin.SetPhysicsExperiment(null);
                 config.ResetAdvanced();
                 unsaved = true;
@@ -862,7 +863,7 @@ public sealed partial class MainWindow : Window, IDisposable {
         Theme.EndTip();
     }
 
-    private void DrawResults(VariantResult[] results) {
+    private static void DrawResults(VariantResult[] results) {
         Theme.Section("Results", "Compared with the first row.");
         var reloads = results.Any(r => r.Reloads > 0);
         using(var table = ImRaii.Table("results", 5, ImGuiTableFlags.BordersInnerH)) {

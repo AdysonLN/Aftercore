@@ -140,7 +140,7 @@ public sealed class AbTest {
     internal int TargetFps { get; }
     internal int Rounds => rounds;
     internal double Duration => seconds;
-    private readonly List<FrameSample> frames = new();
+    private readonly List<FrameSample> frames = [];
     private int step;
     private double began = double.NaN;
 
@@ -256,7 +256,7 @@ public sealed class AbTest {
     }
 
     // Student's t, 95% two-sided, by degrees of freedom from 1
-    private static readonly float[] T95 = { 12.71f, 4.30f, 3.18f, 2.78f, 2.57f, 2.45f, 2.36f, 2.31f, 2.26f };
+    private static readonly float[] T95 = [12.71f, 4.30f, 3.18f, 2.78f, 2.57f, 2.45f, 2.36f, 2.31f, 2.26f];
 
     private static float Margin(float[] values) {
         if(values.Length < 2) return float.PositiveInfinity;

@@ -33,7 +33,7 @@ public sealed unsafe class CrowdControl : IDisposable {
     private volatile PhysicsRest? resting;
     private Hook<QueuePhysicsDelegate>? physicsHook;
     private Held<int> limit;
-    private readonly VisibilitySample[] seen = new VisibilitySample[819];
+    private VisibilitySample[] seen = [];
     private long countedAt, limitedAt;
 
     public string? PhysicsProblem { get; private set; }
@@ -133,10 +133,10 @@ public sealed unsafe class CrowdControl : IDisposable {
         if(!protectCharacters && wanted.Visible is { } most && most < manager->GetDrawLimit()) limit.Set(ref manager->DrawLimitOverride, most);
 
         if(wanted.PhysicsRange == null && resting == null) return;
-        var self = manager->Objects.IndexSorted[0].Value;
+        var self = manager->Objects.IndexSorted[ObjectSlot.You].Value;
         if(wanted.PhysicsRange is { } near && self != null && StartPhysics()) {
             resting!.Set(near, near > 0 ? self->Position : default,
-                near == 0 ? Physics(self) : 0, near == 0 ? Physics(manager->Objects.IndexSorted[201].Value) : 0);
+                near == 0 ? Physics(self) : 0, near == 0 ? Physics(manager->Objects.IndexSorted[ObjectSlot.PosedYou].Value) : 0);
             limitedAt = Stopwatch.GetTimestamp();
         } else if(resting != null) {
             // Allow the same models to resume during a normal settings change.
@@ -153,9 +153,10 @@ public sealed unsafe class CrowdControl : IDisposable {
 
     private void Count(GameObjectManager* manager) {
         var objects = manager->Objects.IndexSorted;
+        if(seen.Length != objects.Length) seen = new VisibilitySample[objects.Length];
         (Shown, Total, Living) = (0, 0, 0);
         for(var i = 0; i < objects.Length; i++) {
-            if(i == 200) i = 489;            // (the game's limit leaves these out)
+            if(i == ObjectSlot.UnlimitedFrom) i = ObjectSlot.UnlimitedTo;
             var obj = objects[i].Value;
             if(obj == null || !obj->IsCharacter()) {
                 seen[i] = default;

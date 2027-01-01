@@ -36,7 +36,7 @@ public sealed unsafe class ShadowControl : IDisposable {
     private bool cascadesForced;
     private volatile bool sun, capped;                    // (seen since the last update)
     private Held<byte> lights, characters;
-    private HashSet<ShadowOwner> hidden = new(), hiddenBefore = new();
+    private HashSet<ShadowOwner> hidden = [], hiddenBefore = [];
 
     public Overrides Wanted { get; set; } = Overrides.None;
     public string? Problem { get; private set; }
@@ -131,8 +131,13 @@ public sealed unsafe class ShadowControl : IDisposable {
     /// <summary>Once a frame, on the game's thread.</summary>
     public void Update() {
         var config = GraphicsConfig.Instance();
-        if(!Ready || config == null) {
+        if(config == null || !Ready) {
             SceneLimits = Unavailable;
+            if(config == null) return;
+            Wanted = Overrides.None;
+            lights.Set(ref config->ShadowLightValidType, null);
+            characters.Set(ref config->ShadowVisibilityTypeFlags, null);
+            if(hidden.Count > 0) HideFarCharacters();
             return;
         }
         (Sun, distanceCut) = (sun && manager->ActiveCascades > 0, capped);
@@ -156,14 +161,14 @@ public sealed unsafe class ShadowControl : IDisposable {
     // Only flags set here are cleared here. An address is only touched while an object in the game's list still has it.
     private void HideFarCharacters() {
         var objects = GameObjectManager.Instance()->Objects.IndexSorted;
-        var self = objects[0].Value;
+        var self = objects[ObjectSlot.You].Value;
         var on = Wanted.Characters == CharacterShadows.NearOnly && self != null;
         (hidden, hiddenBefore) = (hiddenBefore, hidden);
         hidden.Clear();
         for(var i = 0; i < objects.Length; i++) {
             var obj = objects[i].Value;
             if(obj == null || obj->DrawObject == null) continue;
-            var far = on && i != 0 && System.Numerics.Vector3.DistanceSquared(obj->Position, self->Position) > Wanted.NearRange * Wanted.NearRange;
+            var far = on && i != ObjectSlot.You && System.Numerics.Vector3.DistanceSquared(obj->Position, self->Position) > Wanted.NearRange * Wanted.NearRange;
             if(!obj->IsCharacter()) continue;
             Hide(obj, obj->DrawObject, far);
             foreach(ref var weapon in ((Character*)obj)->DrawData.WeaponData) Hide(obj, weapon.DrawData.DrawObject, far);

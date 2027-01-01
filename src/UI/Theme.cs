@@ -12,9 +12,9 @@ internal static class Theme {
     public static readonly Vector4 Text = Rgb(0xF2F1EE), Quiet = Rgb(0x9C9CA4), Accent = Rgb(0xF2603A);
     public static readonly Vector4 Good = Rgb(0x3FBF62), Warning = Rgb(0xF5B52E), Bad = Rgb(0xF0605F);
     /// <summary>In the order of <see cref="Breakdown.Groups"/>. Neighbours stay apart for colorblind eyes; waiting is no work, so grey.</summary>
-    public static readonly Vector4[] Groups = { Rgb(0x199E70), Rgb(0x9085E9), Rgb(0xC98500), Rgb(0x3987E5), Rgb(0xD55181), Rgb(0x5C5C66) };
+    public static readonly Vector4[] Groups = [Rgb(0x199E70), Rgb(0x9085E9), Rgb(0xC98500), Rgb(0x3987E5), Rgb(0xD55181), Rgb(0x5C5C66)];
 
-    private static readonly (ImGuiCol Part, Vector4 Color)[] Colors = {
+    private static readonly (ImGuiCol Part, Vector4 Color)[] Colors = [
         (ImGuiCol.WindowBg, Base), (ImGuiCol.TitleBg, Base), (ImGuiCol.TitleBgActive, Base), (ImGuiCol.TitleBgCollapsed, Base),
         (ImGuiCol.PopupBg, Raised), (ImGuiCol.Border, Line), (ImGuiCol.Separator, Line), (ImGuiCol.Text, Text), (ImGuiCol.TextDisabled, Quiet),
         (ImGuiCol.FrameBg, Field), (ImGuiCol.FrameBgHovered, Line), (ImGuiCol.FrameBgActive, Line), (ImGuiCol.CheckMark, Accent),
@@ -23,7 +23,7 @@ internal static class Theme {
         (ImGuiCol.TableHeaderBg, Base), (ImGuiCol.TableRowBg, default), (ImGuiCol.TableRowBgAlt, default), (ImGuiCol.TableBorderLight, Alpha(Line, 0.6f)),
         (ImGuiCol.ScrollbarBg, default), (ImGuiCol.ScrollbarGrab, Rgb(0x5C5C66)), (ImGuiCol.ScrollbarGrabHovered, Quiet), (ImGuiCol.ScrollbarGrabActive, Quiet),
         (ImGuiCol.NavHighlight, Accent),
-    };
+    ];
 
     public static float Scale => ImGuiHelpers.GlobalScale;
     /// <summary>Dalamud's font of icons. One costs as much as one letter.</summary>
@@ -36,7 +36,7 @@ internal static class Theme {
 
     // One value a control, on its way to where it belongs, by time and not by frames. Not drawn the frame before: it's there
     // at once, so nothing moves when a window opens.
-    private static readonly Dictionary<uint, (float At, float Speed, int Frame)> moving = new();
+    private static readonly Dictionary<uint, (float At, float Speed, int Frame)> moving = [];
 
     /// <summary>A spring that goes a little too far and settles within a third of a second.</summary>
     public static float Spring(uint id, float to) {

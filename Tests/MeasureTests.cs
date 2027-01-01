@@ -70,17 +70,17 @@ public class MeasureTests {
         split.Restart(t, c);
         for(var frame = 0; frame < 2; frame++) {
             var from = t;
-            Pass(1000); split.Switch(16, t, c); Pass(2000); Pass(1000, true); split.Switch(Breakdown.Finishing, t, c);
-            split.Switch(30, t, c); Pass(100);
+            Pass(1000); split.Switch(Breakdown.GameLogic, t, c); Pass(2000); Pass(1000, true); split.Switch(Breakdown.Finishing, t, c);
+            split.Switch(Breakdown.Drawing, t, c); Pass(100);
             var render = split.Switch(Breakdown.Bones, t, c); Pass(400); split.Switch(render, t, c);
             var outer = split.Switch(Breakdown.MainView, t, c); Pass(700); split.Switch(outer, t, c); Pass(50); split.Switch(Breakdown.Finishing, t, c);
             Pass(200); split.Switch(Breakdown.Present, t, c); Pass(2000, true); split.Switch(Breakdown.Between, t, c); Pass(300);
             var parts = split.Take(t, c, 1000, 2);
             Assert.Equal((t - from) / 1000f, parts.Take(Breakdown.Count).Sum(), 3);
-            Assert.Equal(0.15f, parts[30], 4);
+            Assert.Equal(0.15f, parts[Breakdown.Drawing], 4);
             Assert.Equal(0.4f, parts[Breakdown.Bones], 4);
             Assert.Equal(0.7f, parts[Breakdown.MainView], 4);
-            Assert.Equal((1f, 2f), (parts[Breakdown.Count + 16], parts[Breakdown.Count + Breakdown.Present]));
+            Assert.Equal((1f, 2f), (parts[Breakdown.Count + Breakdown.GameLogic], parts[Breakdown.Count + Breakdown.Present]));
             Assert.Equal(parts.Take(Breakdown.Count).Sum(), Breakdown.GroupMs(parts).Sum(), 3);
             Assert.Equal(parts.Take(Breakdown.Count).Sum(), Breakdown.Rows(parts).Sum(r => r.Ms), 3);
             Assert.Equal((t - from) / 1000f - 2, new FrameSample((t - from) / 1000f, 1, 0, 0, 0, 0, parts).WorkMs, 3);

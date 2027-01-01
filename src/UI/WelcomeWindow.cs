@@ -8,22 +8,22 @@ namespace Aftercore;
 
 /// <summary>Shown once: where this helps and where it can't, and the one choice it needs.</summary>
 public sealed class WelcomeWindow : Window {
-    private static readonly Preset[] Offered = { Preset.Light, Preset.Balanced, Preset.Maximum };
+    private static readonly Preset[] Offered = [Preset.Light, Preset.Balanced, Preset.Maximum];
     // The picture isn't a measurement: five parts of a frame, of which two get smaller
-    private static readonly (float Before, float After)[] Bar = { (0.2f, 0.2f), (0.18f, 0.1f), (0.34f, 0.16f), (0.12f, 0.12f), (0.16f, 0.16f) };
+    private static readonly (float Before, float After)[] Bar = [(0.2f, 0.2f), (0.18f, 0.1f), (0.34f, 0.16f), (0.12f, 0.12f), (0.16f, 0.16f)];
 
-    private static readonly (FontAwesomeIcon, string)[] Good = {
+    private static readonly (FontAwesomeIcon, string)[] Good = [
         (FontAwesomeIcon.Users, "Crowded venues, parties and cities"),
         (FontAwesomeIcon.Lightbulb, "Houses full of lamps and furniture effects"),
         (FontAwesomeIcon.Dragon, "Hunts and other scenes with many players at once"),
-    };
-    private static readonly (FontAwesomeIcon, string)[] Useless = {
+    ];
+    private static readonly (FontAwesomeIcon, string)[] Useless = [
         (FontAwesomeIcon.UserFriends, "Few characters or lamps around: there is little to cut"),
         (FontAwesomeIcon.Stopwatch, "A frame limit or VSync already holds your FPS"),
         (FontAwesomeIcon.Desktop, "The graphics card is the limit: only fewer shadows may help"),
         (FontAwesomeIcon.PuzzlePiece, "Other plugins take most of the frame"),
         (FontAwesomeIcon.ShieldAlt, "With Penumbra or a sync client, characters are left alone"),
-    };
+    ];
     private const float Wide = 540, High = 604, Below = 128;
 
     private readonly Plugin plugin;

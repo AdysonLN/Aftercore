@@ -10,6 +10,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using TerritoryType = Lumina.Excel.Sheets.TerritoryType;
+using IntendedUse = FFXIVClientStructs.FFXIV.Client.Enums.TerritoryIntendedUse;
 
 namespace Aftercore;
 
@@ -112,7 +113,7 @@ public sealed partial class Plugin : IDalamudPlugin {
     } = string.Empty;
     internal string? SavedReport { get; private set; }
     private readonly Action<string> reveal = path => Process.Start("explorer.exe", $"/select,\"{path}\"")?.Dispose();
-    private readonly List<string> skipped = new();
+    private readonly List<string> skipped = [];
     public bool Still => plugin.UiBuilder.ShouldUseReducedMotion;
     public IFontHandle BigFont => window.Big;
     public ImFontPtr IconFont => plugin.UiBuilder.FontIcon;
@@ -370,7 +371,7 @@ public sealed partial class Plugin : IDalamudPlugin {
             SceneChanged();
             zone = client.TerritoryType;
             // (inside of houses, apartments, chambers and workshops)
-            house = data.GetExcelSheet<TerritoryType>().GetRowOrDefault(zone)?.TerritoryIntendedUse.RowId == 14;
+            house = data.GetExcelSheet<TerritoryType>().GetRowOrDefault(zone)?.TerritoryIntendedUse.RowId == (uint)IntendedUse.HousingIndoor;
         }
         Situation = new(pose, cutscene, duty, house, crowd.Update(Now, Crowd.Living, Config.CrowdFrom));
         var next = Places.Choose(Config, Situation);
