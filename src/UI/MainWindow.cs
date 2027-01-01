@@ -46,6 +46,7 @@ public sealed partial class MainWindow : Window, IDisposable {
     public bool Looking => IsOpen && Environment.TickCount64 - drawnAt < 500;
     internal Detail Measurement => page is 2 or PluginsPage ? Detail.Parts : Detail.Header;
     internal bool LookingAtPlugins => Looking && page == PluginsPage;
+    internal bool LookingAtStats => Looking && page == 2;
 
     public MainWindow(Plugin plugin, IFontAtlas fonts) : base("Aftercore", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse) {
         this.plugin = plugin;
@@ -594,9 +595,11 @@ public sealed partial class MainWindow : Window, IDisposable {
     private string ScalingState() {
         var scaler = plugin.Scaler;
         if(!plugin.Config.Enabled) return "Aftercore is off";
-        if(plugin.Test != null) return "Paused during test";
+        if(plugin.Test != null || plugin.Trial != null) return "Paused during test";
         if(plugin.SettingsOpen) return "Game settings open";
         if(plugin.Active.Preset == Preset.Vanilla) return "Resting, vanilla is set here";
+        if(scaler.PendingPhysics) return "Testing physics range";
+        if(scaler.PendingCharacters) return "Testing character limit";
         if(scaler.PendingShadow == ShadowStep.Lamps) return "Testing lamp shadows";
         if(scaler.PendingShadow == ShadowStep.Global) return "Testing character shadows";
         if(scaler.PendingShadow == ShadowStep.Distance) return "Testing shadow distance";
@@ -620,6 +623,7 @@ public sealed partial class MainWindow : Window, IDisposable {
         DrawGroups();
         Theme.Section("Every frame", "Up to 240 recent frames. Peaks show longer frame times.");
         DrawGraph(plugin.Profiler.Recent);
+        DrawMemory();
         if(plugin.Profiler.Recent.Parts is not { } parts) return;
         Theme.Section("Part by part", $"Everything the main thread does, {parts.Take(Breakdown.Count).Sum():0.0} ms in all. Grey is waiting. What other plugins change inside the game counts for the part it happens in.");
         rows ??= Breakdown.Rows(parts);
@@ -640,6 +644,29 @@ public sealed partial class MainWindow : Window, IDisposable {
             }
         }
         if(rows.Length > FewParts && ImGui.Button(allParts ? "Show fewer" : $"Show all {rows.Length}")) allParts = !allParts;
+    }
+
+    private void DrawMemory() {
+        Theme.Section("Managed memory", "Whole game process, last complete sample of about one second.");
+        if(plugin.Memory is not { } sample) {
+            Theme.Note(plugin.Test != null || plugin.Capture != null || plugin.Trial != null
+                ? "Live memory stats pause during measurements." : "Collecting one second of frames...");
+            return;
+        }
+        static string Time(double? ms) => ms.HasValue ? $"{ms:0.00} ms" : "n/a";
+        static void Line(string label, string value) {
+            ImGui.TextDisabled(label);
+            ImGui.SameLine();
+            Theme.Right(value);
+        }
+        Line("Process allocations", $"~{sample.KiBPerFrame:0.0} KiB/frame    {sample.MiBPerSecond:0.0} MiB/s");
+        Theme.Tip("Approximate allocations", "All managed code in the game process, including plugins and background threads. This is allocation traffic, not memory held.");
+        Line("Collections (Gen 0 / 1 / 2)", $"{sample.Change.Gen0} / {sample.Change.Gen1} / {sample.Change.Gen2}");
+        Theme.Tip("Garbage collections", "Counts by generation. A collection of older objects also includes younger generations.");
+        Line("GC pauses", $"{sample.PauseMs:0.00} ms in {sample.PausedFrames} of {sample.Frames} frames");
+        Theme.Tip("Time paused", $"Total time the runtime paused managed code over {sample.Ms / 1000:0.00} seconds.");
+        Line("Frames with / without pauses", $"{Time(sample.WithPause)} / {Time(sample.WithoutPause)}");
+        Theme.Tip("Mean frame time", "A longer frame can overlap a pause for several reasons. This comparison does not establish a cause. A group with no samples shows n/a.");
     }
 
     private void DrawGraph(in Summary now) {
@@ -783,18 +810,26 @@ public sealed partial class MainWindow : Window, IDisposable {
         }
         if(!config.Enabled) Theme.Note("Switch Aftercore on to run tests that change game effects.");
         if(plugin.ExperimentalPhysics != null) {
+            var seconds = 2 * config.TestRounds * (config.TestSeconds + AbTest.SettleSeconds);
             Row(FontAwesomeIcon.Wind, "Experimental physics", "Game vs. selected limit", () => {
-                var seconds = 2 * config.TestRounds * (config.TestSeconds + AbTest.SettleSeconds);
                 if(ImGui.Button($"Test physics (~{seconds:0} s)", new Vector2(ValueWidth, 26 * Theme.Scale))) plugin.StartPhysicsTest();
                 return false;
             });
             Theme.Tip("Test physics", "Compares game physics with your limit. Both runs use game defaults for other controls. Starting another A/B test ends the experiment.");
+            if(plugin.ExperimentalPhysics == Overrides.Nobody) {
+                using var disabled = ImRaii.Disabled(!plugin.Shadows.Ready);
+                Row(FontAwesomeIcon.Bolt, "Max FPS vs. Experimental", "Only physics changes", () => {
+                    if(ImGui.Button($"Compare presets (~{seconds:0} s)", new Vector2(ValueWidth, 26 * Theme.Scale))) plugin.StartPhysicsTest(true);
+                    return false;
+                });
+                Theme.Tip("Compare Max FPS presets", "Both runs use the same shadows and furniture settings. Experimental pauses physics for everyone. Try 8 rounds of 10 seconds with a steady camera.");
+            }
         }
         using(ImRaii.Disabled(!config.Enabled || !plugin.Shadows.Ready)) {
             Start(TestOf.Presets, FontAwesomeIcon.BalanceScale, "The presets", "Which one is worth it here", "Every preset against vanilla.");
             Start(TestOf.Controls, FontAwesomeIcon.SlidersH, "Every control", "What each one saves alone", "Uses the values from the Advanced tab, switched on or not. Also measures what name plates cost.", leftOut);
             Start(TestOf.Shadows, FontAwesomeIcon.Lightbulb, "Shadow costs", "Lamp shadows and distance", "Compares vanilla, zero shadow lamps, your Advanced distance and both changes together.");
-            Start(TestOf.Aftercore, FontAwesomeIcon.Bolt, "Aftercore itself", "What the plugin costs you", "Compares ordinary controls and detailed profiling with lightweight timing.");
+            Start(TestOf.Aftercore, FontAwesomeIcon.Bolt, "Aftercore itself", "What the plugin costs you", "Compares ordinary controls and detailed phase and allocation tracking with lightweight timing.");
         }
         Row(FontAwesomeIcon.UndoAlt, "Rounds", "More tell small gains apart", () => Theme.Slider("##rounds", ref config.TestRounds, 3, 10, usual.TestRounds, "", ValueWidth));
         Theme.Tip("Rounds", "Everything is measured once a round, in a different order each time.");
@@ -842,16 +877,23 @@ public sealed partial class MainWindow : Window, IDisposable {
                     ImGui.TableNextColumn(); Theme.Right($"{r.MedianMs:0.00}");
                     if(Theme.BeginTip()) {
                         ImGui.TextUnformatted("Frame time");
-                        Theme.TipBody($"Round averages of median {r.MedianMs:0.00} ms and P99 {r.P99Ms:0.00} ms. FPS uses all measured frames.");
+                        Theme.TipBody($"Round averages of median {r.MedianMs:0.00} ms, P95 {r.P95Ms:0.00} ms and P99 {r.P99Ms:0.00} ms. FPS uses all measured frames.");
                         Theme.EndTip();
                     }
                     ImGui.TableNextColumn(); Theme.Right(r.Fps > 0 ? $"{r.Fps:0}" : "-");
                     ImGui.TableNextColumn(); Theme.Right(baseline ? string.Empty : $"{r.Saved:+0.00;-0.00;0.00} ± {r.Margin:0.00}");
                     ImGui.TableNextColumn();
                     if(baseline) RightIn("baseline", Theme.Quiet);
+                    else if(r.CrowdChanged) {
+                        RightIn("crowd changed", Theme.Warning);
+                        Theme.Tip("Inconclusive", "The number of characters changed within a round. Repeat in a stable crowd.");
+                    }
                     else if(r.Idle) {
                         RightIn("nothing to cut", Theme.Quiet);
                         Theme.Tip("Nothing to cut here", "This place had nothing it could leave out: no sun inside a house, or too few characters. It says nothing about other places.");
+                    } else if(r.TailRegression) {
+                        RightIn("slower peaks", Theme.Warning);
+                        Theme.Tip("Mixed result", "The median fell, but P95 or P99 rose consistently across rounds.");
                     } else if(!r.Clear) {
                         RightIn("unclear", Theme.Quiet);
                         Theme.Tip("Inconclusive", "The test could not reliably distinguish a gain from a loss.");

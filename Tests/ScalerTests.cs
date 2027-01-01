@@ -81,6 +81,81 @@ public class ScalerTests {
     }
 
     [Fact]
+    public void Lamp_shadows_get_the_first_trial_when_timing_is_lightweight() {
+        var scaler = new Scaler();
+        for(var i = 0; i <= 180; i++) scaler.Add(i / 60d, 16, true, Ninety, 90, 90);
+        Assert.Equal(ShadowStep.Lamps, scaler.PendingShadow);
+        Assert.False(scaler.Physics);
+    }
+
+    [Theory]
+    [InlineData(0, 0f, false)]
+    [InlineData(20, 0.05f, false)]
+    [InlineData(20, 0.6f, true)]
+    [InlineData(20, null, true)]
+    public void Lamp_trials_use_only_known_view_costs(int calls, float? ms, bool tryLamps) {
+        var scaler = new Scaler();
+        for(var i = 0; i <= 180; i++)
+            scaler.Add(i / 60d, 16, true, Ninety, 90, 90, lampViewCalls: calls, lampViewMs: ms);
+        Assert.Equal(tryLamps, scaler.PendingShadow == ShadowStep.Lamps);
+        Assert.Equal(!tryLamps, scaler.PendingPhysics);
+    }
+
+    [Theory]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, true, true, false)]
+    [InlineData(true, true, false, true)]
+    [InlineData(false, true, false, true)]
+    public void Character_changes_require_applied_frames_lower_median_and_stable_p95(bool physics, bool acted, bool stutter, bool sameMedian) {
+        var settings = new ScalerSettings(12, physics, false, !physics, 20);
+        var scaler = new Scaler();
+        for(var i = 0; i < 8 * 60; i++) {
+            var work = scaler.Cutting ? 10 : 20;
+            var frame = stutter && scaler.Cutting && i % 8 == 0 ? 35 : sameMedian ? 20 : work;
+            scaler.Add(i / 60d, work, true, settings, scaler.Characters ?? 90, 90, frameMs: frame,
+                physicsActed: acted, charactersActed: acted);
+        }
+        Assert.False(scaler.Cutting);
+    }
+
+    [Fact]
+    public void Failed_second_character_cut_restores_the_first_limit() {
+        var settings = new ScalerSettings(12, false, false, true, 20);
+        var scaler = new Scaler();
+        var second = false;
+        for(var i = 0; i < 30 * 60; i++) {
+            var shown = scaler.Characters ?? 100;
+            scaler.Add(i / 60d, shown == 100 ? 20 : 16, true, settings, shown, 100);
+            second |= scaler.PendingCharacters && scaler.Characters < 60;
+        }
+        Assert.True(second);
+        Assert.False(scaler.PendingCharacters);
+        Assert.Equal(60, scaler.Characters);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ineffective_character_and_physics_limits_are_reverted_and_wait_before_retry(bool physics) {
+        var settings = new ScalerSettings(12, physics, false, !physics, 20);
+        var scaler = new Scaler();
+        var started = false;
+        for(var i = 0; i < 60 * 60; i++) {
+            scaler.Add(i / 60d, 20, true, settings, scaler.Characters ?? 90, 90);
+            started |= scaler.Cutting;
+            if(i > 60 * 10) Assert.False(scaler.Cutting);
+        }
+        Assert.True(started);
+        Assert.True(scaler.Exhausted);
+        for(var i = 60 * 60; i < 75 * 60; i++) {
+            scaler.Add(i / 60d, scaler.Cutting ? 10 : 20, true, settings, scaler.Characters ?? 90, 90);
+        }
+        Assert.True(scaler.Cutting);
+    }
+
+    [Fact]
     public void Fast_enough_means_nothing_is_cut() {
         var (log, scaler) = Play(_ => 40, Ninety, 60);
         Assert.False(scaler.Cutting);

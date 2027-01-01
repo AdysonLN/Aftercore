@@ -69,6 +69,8 @@ public sealed partial class Plugin : IDalamudPlugin {
     /// <summary>What this plugin itself costs: every frame, and for its windows on top.</summary>
     public Cost UpdateCost { get; } = new();
     public Cost DrawCost { get; } = new();
+    private MemoryWindow memory;
+    internal MemorySample? Memory => memory.Latest;
 
     /// <summary>The game's version can't be read yet: nothing is changed until it can.</summary>
     public bool VersionUnknown { get; private set; }
@@ -281,9 +283,13 @@ public sealed partial class Plugin : IDalamudPlugin {
         var preset = Config.Enabled ? Presets.Of(Active.Preset, Config) : Overrides.None;
         var settings = ScalingSettings(preset);
         var scaling = settings.Physics || settings.Shadows || settings.Characters;
-        Profiler.Wanted = Test?.Current.Measure ?? (Capture != null ? Detail.Parts : Trial != null ? Detail.Waits :
+        var detailed = Capture != null || Trial is { Detailed: true };
+        Profiler.Wanted = Test?.Current.Measure ?? (detailed ? Detail.Parts : Trial != null ? Detail.Waits :
             window.Looking ? window.Measurement : scaling ? Detail.Waits : Detail.Off);
-        var sample = Profiler.Frame(inspect: Capture != null || window.LookingAtPlugins, physics: Capture != null);
+        var inspect = detailed || (Test != null && testingOverhead && Profiler.Wanted == Detail.Parts) || (!Measuring && window.LookingAtPlugins);
+        var sample = Profiler.Frame(inspect: inspect, physics: Capture != null);
+        if(!Measuring && window.LookingAtStats && sample is { } stats) memory.Add(stats);
+        else if(memory.Started) memory = default;
         Watch.Update(Environment.TickCount64, window.LookingAtPlugins, !Measuring);
         if(window.Looking) Watch.Check(Environment.TickCount64);
         if(Measuring && sample is { } frame) Measure(frame);
@@ -292,7 +298,9 @@ public sealed partial class Plugin : IDalamudPlugin {
         else if(sample is { } last) {
             var shown = Math.Min(Crowd.Shown, preset.Visible ?? int.MaxValue);
             Scaler.Add(Now, last.ScalingMs, last.Busy >= 0 && Comparable(), settings, shown,
-                Math.Min(Crowd.Total, preset.Visible ?? int.MaxValue), Shadows.Applied, last.Ms, last.LoadMs);
+                Math.Min(Crowd.Total, preset.Visible ?? int.MaxValue), Shadows.Applied, last.Ms, last.LoadMs,
+                Crowd.Resting > 0, Crowd.Acting(new Overrides(Visible: Scaler.Characters)), last.LampViewCalls,
+                float.IsFinite(last.LightViewsMs) ? last.LightViewsMs : null);
         }
         var wanted = Wanted(preset);
         if(Capture != null) lastFrame = new(Active.Preset, wanted, Config.TargetFps, Config.Enabled);
@@ -314,7 +322,9 @@ public sealed partial class Plugin : IDalamudPlugin {
         var scene = new SceneCounts(Crowd.Shown, Crowd.Total, Crowd.Resting);
         frame = frame with { Reloads = Crowd.Reloads - reloads };
         if(Test is { } test) {
-            var acted = testingOverhead || Acting(test.Current.Overrides);
+            // Both Max FPS variants change shadows. Only a skipped physics call proves the difference was active.
+            var acted = ExperimentalPhysics != null ? test.Current.Overrides.PhysicsRange != null && scene.Resting > 0
+                : testingOverhead || Acting(test.Current.Overrides);
             test.Add(Now, frame with { Acted = acted }, Comparable(), scene);
             if(test.Done) Finish(test);
         } else if(Capture is { } capture && lastFrame is { } recorded) {
@@ -395,11 +405,11 @@ public sealed partial class Plugin : IDalamudPlugin {
         return true;
     }
 
-    internal void StartTrial(OtherPlugin other) {
+    internal void StartTrial(OtherPlugin other, bool detailed = false) {
         if(!StartMeasuring()) return;
         ExperimentalPhysics = null;
         trialGuard = detectedGuard;
-        Trial = new PluginTrial(other.Id, other.Name);
+        Trial = new PluginTrial(other.Id, other.Name, detailed);
     }
 
     /// <summary>Where the player can switch it: its own settings, or Dalamud's list.</summary>
@@ -428,11 +438,12 @@ public sealed partial class Plugin : IDalamudPlugin {
         else ResultNote = "There is nothing to compare here: none of these settings can change anything in this place.";
     }
 
-    internal void StartPhysicsTest() {
+    internal void StartPhysicsTest(bool maxFps = false) {
+        if(maxFps && (ExperimentalPhysics != Overrides.Nobody || !Shadows.Ready)) return;
         if(ExperimentalPhysics is not { } range || !CanExperiment || !StartMeasuring()) return;
         testingOverhead = false;
         skipped.Clear();
-        Test = new AbTest(TestPlans.Physics(Policy, range), Config.TestRounds, Config.TestSeconds, new Random(), Config.TargetFps);
+        Test = new AbTest(TestPlans.Physics(Policy, range, maxFps), Config.TestRounds, Config.TestSeconds, new Random(), Config.TargetFps);
     }
 
     /// <summary>For the place you're in, whatever it is, and at once: a choice that shows no effect looks broken.</summary>

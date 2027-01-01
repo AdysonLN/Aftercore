@@ -14,7 +14,7 @@ public static class Presets {
     // around at the edge loads again and again, and sync plugins put their mods on again every time.
     private static readonly Overrides Light = new(Distance: 80, Lights: 1, PhysicsRange: 25, Effects: 15);
     private static readonly Overrides Balanced = new(Distance: 40, Lights: 0, PhysicsRange: 10, Effects: 6);
-    private static readonly Overrides Maximum = new(Cascades: 1, Distance: 10, Lights: 0, Characters: CharacterShadows.Nobody, PhysicsRange: Overrides.OnlyMe, Effects: 0);
+    internal static readonly Overrides Maximum = new(Cascades: 1, Distance: 10, Lights: 0, Characters: CharacterShadows.Nobody, PhysicsRange: Overrides.OnlyMe, Effects: 0);
     // (with Penumbra or a sync client the policy takes the physics out again, until the player unlocks it for one area)
     private static readonly Overrides Experimental = Maximum with { PhysicsRange = Overrides.Nobody };
 

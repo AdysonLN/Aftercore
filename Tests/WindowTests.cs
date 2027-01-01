@@ -739,6 +739,66 @@ public class WindowTests(ITestOutputHelper output) {
     }
 
     [Fact]
+    public void Max_FPS_comparison_keeps_both_shadow_settings_and_ends_on_consent_loss() {
+        using var stage = new Stage();
+        var plugin = stage.Plugin;
+        Stage.Set(plugin, "Policy", new CharacterPolicy("Penumbra", false, true));
+        plugin.Choose(Preset.Experimental);
+        plugin.StartPhysicsTest(true);
+        Assert.Null(plugin.Test);
+        plugin.SetPhysicsExperiment(Overrides.Nobody);
+        stage.Open("Test");
+        stage.Shot("max_comparison");
+        stage.Click(new(427, 398), stage.Main);
+        var test = Assert.IsType<AbTest>(plugin.Test);
+        var seen = new HashSet<float?>();
+        test.Add(0, default, true);
+        for(var i = 1; i <= test.Steps; i++) {
+            var actual = plugin.Wanted(Overrides.None);
+            Assert.Equal(Presets.Maximum with { PhysicsRange = actual.PhysicsRange }, actual);
+            seen.Add(actual.PhysicsRange);
+            test.Add(i * 10, new(18, 1, 0, 0, 0, 0), true);
+        }
+        Assert.True(seen.SetEquals([null, Overrides.Nobody]));
+        plugin.SetPhysicsExperiment(null);
+        Assert.Null(plugin.Test);
+    }
+
+    [Theory]
+    [InlineData(1, 1200)]
+    [InlineData(1.5f, 950)]
+    [InlineData(1, 480)]
+    public void Memory_and_detailed_results_draw(float scale, int height) {
+        using var stage = new Stage(540 * scale, height * scale, scale) { Still = true };
+        var window = new MemoryWindow();
+        window.Add(default, default(GcCounters));
+        for(var i = 0; i < 50; i++) window.Add(new(20, 1, 0, 0, 0, i < 7 ? 1 : 0), new GcCounters(95_000_000, 6, 1, 0));
+        Stage.Set(stage.Plugin, "memory", window);
+        stage.Open("Stats");
+        stage.Shot($"stats_memory_{height}");
+        var data = new TrialDetails();
+        for(var leg = 0; leg < 3; leg++) {
+            var parts = new float[2 * Breakdown.Count];
+            parts[Breakdown.Bones] = leg == 1 ? 2 : 5;
+            data.Add(new FrameSample(leg == 1 ? 16 : 20, 1, 0, 0, 0, 0, parts) {
+                Allocations = new PhaseBytes(325000, 0, 0, leg == 1 ? 54000 : 1225000)
+            });
+            data.FinishBlock(leg, true);
+        }
+        var result = new TrialResult(20, 16, 4, 0.4f, 50, 62.5, false) { Details = data.Results() };
+        Stage.Set(stage.Plugin, "Tried", ((string, TrialResult)?)("Pose Tool", result));
+        stage.Open("Plugins");
+        stage.Shot($"plugins_detailed_{height}");
+        stage.Mouse = new Vector2(90, 350) * scale;
+        stage.Draw(stage.Main, 2);
+        ImGui.GetIO().MouseWheel = -100;
+        stage.Draw(stage.Main, 10);
+        stage.Mouse = new(-1000);
+        stage.Draw(stage.Main, 2);
+        stage.Shot($"plugins_option_{height}");
+    }
+
+    [Fact]
     public void Experimental_physics_requires_custom_and_leaves_saved_settings_alone() {
         using var stage = new Stage();
         var plugin = stage.Plugin;

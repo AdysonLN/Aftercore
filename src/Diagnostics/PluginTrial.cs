@@ -8,6 +8,7 @@ internal enum TrialStep { With, SwitchOff, Without, SwitchOn, WithAgain, Done }
 
 /// <summary>Saved is what a frame gets shorter without the plugin. Margin also holds how far the two recordings with it are apart.</summary>
 internal readonly record struct TrialResult(float With, float Without, float Saved, float Margin, double FpsWith, double FpsWithout, bool Crowd) {
+    public TrialMetric[]? Details { get; init; }
     public bool Clear => !Crowd && MathF.Abs(Saved) > Margin && MathF.Abs(Saved) >= 0.05f;
 }
 
@@ -15,7 +16,7 @@ internal readonly record struct TrialResult(float With, float Without, float Sav
 /// One plugin on, off and on again. The player switches it, since only they know what that does to their friends' looks. The
 /// third recording shows whether the scene stayed the same meanwhile.
 /// </summary>
-internal sealed class PluginTrial(string id, string name) {
+internal sealed class PluginTrial(string id, string name, bool detailed = false) {
     public const int Seconds = 15;
     private const double Settle = 3, Block = 1000;
 
@@ -23,10 +24,13 @@ internal sealed class PluginTrial(string id, string name) {
     private readonly double[] ms = new double[3], shown = new double[3];
     private readonly int[] frames = new int[3];
     private readonly List<float> block = new();
+    private readonly TrialDetails? details = detailed ? new() : null;
+    private TrialMetric[]? metrics;
     private double blockMs, settle = Settle, shownNow;
 
     public string Id => id;
     public string Name => name;
+    public bool Detailed => details != null;
     public TrialStep Step { get; private set; }
     public bool Recording => Step is TrialStep.With or TrialStep.Without or TrialStep.WithAgain;
     private int Index => (int)Step / 2;
@@ -49,6 +53,7 @@ internal sealed class PluginTrial(string id, string name) {
     public void Add(in FrameSample frame, bool usable, int around) {
         if(!Recording) return;
         if(!usable) {
+            details?.DiscardBlock();
             Restart(1);
             return;
         }
@@ -56,6 +61,7 @@ internal sealed class PluginTrial(string id, string name) {
             settle -= frame.Ms / 1000;
             return;
         }
+        details?.Add(frame);
         block.Add(frame.Ms);
         blockMs += frame.Ms;
         shownNow += around;
@@ -67,6 +73,7 @@ internal sealed class PluginTrial(string id, string name) {
         frames[i] += block.Count;
         shown[i] += shownNow;
         Restart(0);
+        details?.FinishBlock(i, blocks[i].Count == Seconds);
         if(blocks[i].Count >= Seconds) Step++;
     }
 
@@ -85,7 +92,7 @@ internal sealed class PluginTrial(string id, string name) {
         double Around(int i) => shown[i] / frames[i];
         var (least, most) = (Math.Min(Around(0), Math.Min(Around(1), Around(2))), Math.Max(Around(0), Math.Max(Around(1), Around(2))));
         return new((float)with, (float)mean[1], (float)(with - mean[1]), (float)margin, 1000 * (frames[0] + frames[2]) / (ms[0] + ms[2]), 1000 * frames[1] / ms[1],
-            most - least > Math.Max(3, 0.1 * most));
+            SceneCounts.Changed(least, most)) { Details = metrics ??= details?.Results() };
     }
 
     public string Report(ReportScene scene, int targetFps) {
@@ -98,6 +105,14 @@ internal sealed class PluginTrial(string id, string name) {
         text.AppendLine("step,ms,fps,characters,medians of each second");
         for(var i = 0; i < 3; i++)
             Line($"{(i == 1 ? "off" : "on")},{blocks[i].Average():F3},{1000 * frames[i] / ms[i]:F1},{shown[i] / frames[i]:F1},{string.Join(' ', blocks[i].Select(b => b.ToString("F2", CultureInfo.InvariantCulture)))}");
+        if(result.Details is { } rows) {
+            text.AppendLine("Whole phases include game and plugin work. Active time and main-thread managed KB per frame. GC pauses are process-wide.");
+            text.AppendLine("On is the mean of both on runs. P95 and P99 use all frames per run. Frame times with and without a GC pause show overlap only.");
+            text.AppendLine("metric,on1,off,on2,onMean,onMinusOff");
+            static string Value(double? number) => number?.ToString("F3", CultureInfo.InvariantCulture) ?? "n/a";
+            foreach(var row in rows)
+                Line($"{row.Name},{Value(row.First)},{Value(row.Off)},{Value(row.Again)},{Value(row.On)},{Value(row.Saved)}");
+        }
         return text.ToString();
     }
 }

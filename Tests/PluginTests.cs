@@ -31,9 +31,81 @@ public class PluginTests {
     [Fact]
     public void A_plugin_that_costs_time_is_measured() {
         var result = Trial(20.9, 16.1, 20.9, noise: 2).Result();
+        Assert.Null(result.Details);
         Assert.True(result is { Clear: true, Crowd: false });
         Assert.Equal(4.8, result.Saved, 0.1);
         Assert.Equal((48, 62), ((int)Math.Round(result.FpsWith), (int)Math.Round(result.FpsWithout)));
+    }
+
+    [Fact]
+    public void Detailed_trials_match_all_three_legs_and_drop_interrupted_blocks() {
+        var trial = new PluginTrial("Example", "Example", true);
+        Assert.True(trial.Detailed);
+        void Leg(int duration, int multiplier) {
+            for(var i = 0; i < 3; i++) trial.Add(new FrameSample { Ms = 1000 }, true, 40);
+            trial.Add(new FrameSample { Ms = 400, GcMs = 300 }, true, 40);
+            trial.Add(default, false, 40);
+            trial.Add(new FrameSample { Ms = 1000 }, true, 40);
+            var parts = new float[Breakdown.Count * 2];
+            parts[Breakdown.Bones] = 4 * multiplier;
+            parts[Breakdown.Count + Breakdown.Bones] = multiplier;
+            parts[Breakdown.Physics] = multiplier;
+            parts[Breakdown.HudInput] = parts[Breakdown.HudUpdate] = parts[Breakdown.HudDraw] = multiplier;
+            var frame = new FrameSample { Ms = duration, Parts = parts, Allocations = new(2000 * multiplier, 0, 0, 1500 * multiplier) };
+            for(var i = 0; i < PluginTrial.Seconds * 1000 / duration; i++)
+                trial.Add(i % 2 == 0 ? frame : frame with { GcMs = 2 }, true, 40);
+        }
+        Leg(20, 2);
+        trial.Continue();
+        Leg(10, 0);
+        trial.Continue();
+        Leg(25, 4);
+        var rows = trial.Result().Details!.ToDictionary(r => r.Name);
+        Assert.Equal(22.5, rows["P95 (ms)"].On);
+        Assert.Equal(12.5, rows["P99 (ms)"].Saved);
+        Assert.Equal(9, rows["Bones (ms)"].Saved);
+        Assert.Equal(3, rows["Physics (ms)"].Saved);
+        Assert.Equal(9, rows["HUD (ms)"].Saved);
+        Assert.Equal(4.5, rows["Bones (KB)"].Saved);
+        Assert.Equal(6, rows["HUD (KB)"].Saved);
+        Assert.Equal(0, rows["Physics (KB)"].Saved);
+        Assert.Equal(1, rows["GC pause (ms)"].On);
+        Assert.Equal(25, rows["Frame with GC (ms)"].Again);
+        Assert.Equal(10, rows["Frame without GC (ms)"].Off);
+        Assert.Contains("Bones (KB),3.000,0.000,6.000,4.500,4.500", trial.Report(default, 120));
+    }
+
+    [Fact]
+    public void Detailed_trial_accumulation_reuses_its_storage() {
+        var details = new TrialDetails();
+        var sample = new FrameSample { Ms = 10, Parts = new float[Breakdown.Count * 2], Allocations = new PhaseBytes() };
+        void RecordLeg() {
+            for(var i = 0; i < 1500; i++) details.Add(sample);
+            details.FinishBlock(0, true);
+        }
+        RecordLeg();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        RecordLeg();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
+    public void Missing_bone_counters_do_not_look_like_a_saving() {
+        var trial = new PluginTrial("Example", "Example", true);
+        var frame = new FrameSample { Ms = 20, Parts = new float[Breakdown.Count * 2], Allocations = new PhaseBytes() };
+        for(var leg = 0; leg < 3; leg++) {
+            trial.Continue();
+            for(var i = 0; i < 3; i++) trial.Add(new FrameSample { Ms = 1000 }, true, 40);
+            for(var i = 0; i < PluginTrial.Seconds * 50; i++)
+                trial.Add(leg == 1 && i == 0 ? frame with { Missing = TimingGaps.Bones } : frame, true, 40);
+        }
+        var rows = trial.Result().Details!.ToDictionary(r => r.Name);
+        Assert.Null(rows["Bones (ms)"].Saved);
+        Assert.Null(rows["Bones (KB)"].Off);
+        Assert.Equal(0, rows["Physics (ms)"].Off);
+        Assert.Equal(0, rows["GC pause (ms)"].On);
+        Assert.Null(rows["Frame with GC (ms)"].On);
+        Assert.Contains("Bones (ms),0.000,n/a,0.000,0.000,n/a", trial.Report(default, 120));
     }
 
     // Somebody left meanwhile: on, off and on again just gets faster each time

@@ -40,7 +40,8 @@ internal static class TestReport {
         Line($"{"variant",-26}{"ms",8}{"p99 ms",8}{"busy",7}{"render",8}{"saved",8}{"+-",7}{"returns",9}  result");
         for(var i = 0; i < results.Length; i++) {
             var r = results[i];
-            var verdict = i == 0 ? "baseline" : r.Idle ? "rarely active" : !r.Clear ? "unclear" : r.Saved > 0 ? "faster" : "slower";
+            var verdict = i == 0 ? "baseline" : r.CrowdChanged ? "unclear (crowd changed)" : r.Idle ? "rarely active" :
+                r.TailRegression ? "unclear (p95 or p99 increased)" : !r.Clear ? "unclear" : r.Saved > 0 ? "faster" : "slower";
             Line($"{r.Name,-26}{r.MedianMs,8:0.00}{r.P99Ms,8:0.00}{r.Busy,7:0.00}{Time(r.RenderMs, "F2"),8}{r.Saved,8:0.00}{r.Margin,7:0.00}{r.Reloads,9}  {verdict}");
         }
         if(note.Length > 0) text.AppendLine(note);

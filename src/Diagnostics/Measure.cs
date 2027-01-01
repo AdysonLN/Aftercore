@@ -102,7 +102,9 @@ public readonly record struct Summary(int Frames, float MedianMs, float P99Ms, f
 /// <param name="Measure">How closely it's measured meanwhile, to find out what the measuring costs.</param>
 public readonly record struct Variant(string Name, Overrides Overrides, Detail Measure = Detail.Parts);
 
-public readonly record struct SceneCounts(int Shown, int Total, int Resting);
+public readonly record struct SceneCounts(int Shown, int Total, int Resting) {
+    internal static bool Changed(double least, double most) => most - least > Math.Max(3, 0.1 * most);
+}
 
 internal readonly record struct TestRun(int Round, int Index, Variant Variant, Summary Summary, float Saved,
     float Shown, float Total, float Resting);
@@ -110,9 +112,12 @@ internal readonly record struct TestRun(int Round, int Index, Variant Variant, S
 /// <summary>Saved is milliseconds a frame against the same round's baseline (above 0: faster); Margin is its 95% range.</summary>
 public readonly record struct VariantResult(string Name, float MedianMs, float P99Ms, float Busy, float RenderMs, float Saved, float Margin, float[]? Parts, float Acted = 1, int Reloads = 0) {
     public double Fps { get; init; }
+    public float P95Ms { get; init; }
+    public bool CrowdChanged { get; init; }
+    public bool TailRegression { get; init; }
     /// <summary>There was hardly anything it could change, so it says nothing about the setting.</summary>
     public bool Idle => Acted < 0.5f;
-    public bool Clear => !Idle && MathF.Abs(Saved) > Margin && MathF.Abs(Saved) >= 0.05f;
+    public bool Clear => !Idle && !CrowdChanged && !TailRegression && MathF.Abs(Saved) > Margin && MathF.Abs(Saved) >= 0.05f;
 }
 
 /// <summary>
@@ -220,10 +225,34 @@ public sealed class AbTest {
             var busy = runs.Where(r => r.Busy >= 0).Select(r => r.Busy).DefaultIfEmpty(-1).Average();
             all[v] = new(variants[v].Name, runs.Average(r => r.MedianMs), runs.Average(r => r.P99Ms), busy,
                 runs.Average(r => r.RenderMs), saved.Average(), v == 0 ? 0 : Margin(saved), Breakdown.Average(runs.Select(r => r.Parts)), runs.Average(r => r.Acted), runs.Sum(r => r.Reloads)) {
-                Fps = runs.Sum(r => r.Frames) / runs.Sum(r => r.Frames / (double)r.Fps)
+                Fps = runs.Sum(r => r.Frames) / runs.Sum(r => r.Frames / (double)r.Fps),
+                P95Ms = runs.Average(r => r.P95Ms),
+                CrowdChanged = v != 0 && PopulationChanged(v),
+                TailRegression = v != 0 && saved.Average() > 0 &&
+                    (Regressed(v, static s => s.P95Ms) || Regressed(v, static s => s.P99Ms))
             };
         }
         return all;
+    }
+
+    private bool PopulationChanged(int variant) {
+        // A draw limit intentionally changes Shown. Total still describes the scene.
+        var useTotal = variants[0].Overrides.Visible != null || variants[variant].Overrides.Visible != null;
+        double Population(int i) => (useTotal ? counts[i].Total : counts[i].Shown) / (double)results[i / variants.Length, order[i]].Frames;
+        for(var start = 0; start < order.Length; start += variants.Length) {
+            var a = Population(Array.IndexOf(order, 0, start, variants.Length));
+            var b = Population(Array.IndexOf(order, variant, start, variants.Length));
+            if(SceneCounts.Changed(Math.Min(a, b), Math.Max(a, b))) return true;
+        }
+        return false;
+    }
+
+    // A single outlier should not veto an otherwise repeatable gain.
+    private bool Regressed(int variant, Func<Summary, float> percentile) {
+        var changes = new float[rounds];
+        for(var i = 0; i < rounds; i++)
+            changes[i] = percentile(results[i, variant]) - percentile(results[i, 0]);
+        return changes.Average() > Margin(changes);
     }
 
     // Student's t, 95% two-sided, by degrees of freedom from 1

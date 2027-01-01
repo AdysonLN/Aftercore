@@ -30,10 +30,10 @@ In a crowd the game waits for one busy CPU thread, and a faster graphics card ch
 
 - **Presets.** Light, Balanced and Max FPS, or your own mix. Max FPS - Experimental also stops all hair and cloth physics, on you too.
 - **Places.** Crowds, houses and duties can each have their own preset. Group pose and cutscenes stay untouched unless you choose otherwise.
-- **Adaptive scaling.** Set a target FPS. It cuts only while you are below it, and takes back a shadow cut that didn't help.
-- **Stats.** Where each frame's time goes, part by part.
-- **Plugins.** Shows what each of your plugins takes of a frame, names the ones that work inside the game's own bones and physics, and measures any of them with a simple on, off and on again. It also tells you when LivePose is on in Simple Heels, which it is by default. It never switches another plugin by itself.
-- **Tests.** It switches settings back and forth in your scene and tells you what each one saves, with the margin of error.
+- **Adaptive scaling.** Set a target FPS. Aftercore tries one change at a time and rolls back ineffective changes to shadows, physics or character limits. It waits a minute before retrying a failed step.
+- **Stats.** See where the frame goes, how much managed memory the game process allocates and how long frames take with and without garbage collection pauses.
+- **Plugins.** Compare a plugin on, off and on again. You switch it yourself. Enable **Detailed plugin tests** for P95, P99, garbage collection and shared bone, physics and HUD measurements. Detailed profiling adds work. A shared phase includes the game and other plugins. The tab also warns when LivePose is enabled in Simple Heels.
+- **Tests.** Compare settings in your scene. A crowd change within a round or a consistent increase in P95 or P99 can make a median gain inconclusive. With experimental physics unlocked for everyone, **Compare presets** tests Max FPS against Experimental while keeping shadows and furniture identical. **Test physics** still isolates the limit with other controls at game defaults.
 
 ## Will it help you?
 

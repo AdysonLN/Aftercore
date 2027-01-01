@@ -16,11 +16,12 @@ public sealed partial class MainWindow {
         (Inside.Drawing, Breakdown.Drawing, FontAwesomeIcon.PaintBrush, "Drawing, without the views", "A large part of the game's own. Some plugins finish their bones here."),
     };
     private string trialOf = "";
-    private bool allPlugins;
+    private bool allPlugins, detailedTrial;
     private (OtherPlugin[] Of, string[] Names) choices = ([], []);
     // (written once for each look around, every second or two, and not in every frame)
     private ((object, object?, object, float) Of, (string All, string Short)[] Here, string Elsewhere) names;
     private ((object?, object, float) Of, (string Name, string Short, string About)[] Rows) timeRows;
+    private (TrialMetric[] Of, (string Name, string On, string Off, string Difference)[] Rows) detailRows;
 
     private void DrawPlugins() {
         if(plugin.Trial is { } trial) {
@@ -44,7 +45,7 @@ public sealed partial class MainWindow {
             var cost = Part(part) is { } time ? $"{time:0.0} ms" : "time unavailable";
             if(Theme.Notice(FontAwesomeIcon.ExclamationTriangle, Theme.Warning, $"{name} ({names})",
                 $"The whole phase used {bytes / 1000} KB per frame ({cost}). Test each plugin separately to estimate its impact.",
-                first == null || busy ? null : $"Test {first.Name}")) plugin.StartTrial(first!);
+                first == null || busy ? null : $"Test {first.Name}")) plugin.StartTrial(first!, detailedTrial);
         }
 
         Theme.Section("Time of each plugin", "Updates and windows per frame. Dalamud measures it while this tab is open.");
@@ -96,9 +97,19 @@ public sealed partial class MainWindow {
             return false;
         });
         Theme.Tip("Plugin", "Stand somewhere busy. Switching off Penumbra or a sync client makes characters load again, and your friends may see you change.");
+        using(ImRaii.Disabled(busy))
+            Row(FontAwesomeIcon.Clock, "Detailed plugin tests", "Frame times, memory and GC pauses", () => {
+                var at = ImGui.GetCursorScreenPos();
+                var size = Theme.SwitchSize;
+                ImGui.SetCursorScreenPos(at + new Vector2(ValueWidth - size.X * Theme.Scale, (26 - size.Y) * Theme.Scale / 2));
+                Theme.Switch("##detailedTrial", ref detailedTrial);
+                return false;
+            }, detailedTrial);
+        Theme.Tip("Detailed plugin tests", "Adds P95, P99 and shared phase measurements to all three runs. This extra profiling can slow the game.",
+            "Applies to tests started on this tab until Aftercore unloads.");
         ImGui.Dummy(Vector2.Zero);
         using(ImRaii.Disabled(chosen < 0 || busy))
-            if(ImGui.Button(chosen < 0 ? "Choose a plugin first" : $"Test {choices.Names[chosen]}###trial", new Vector2(0, 26 * Theme.Scale))) plugin.StartTrial(choices.Of[chosen]);
+            if(ImGui.Button(chosen < 0 ? "Choose a plugin first" : $"Test {choices.Names[chosen]}###trial", new Vector2(0, 26 * Theme.Scale))) plugin.StartTrial(choices.Of[chosen], detailedTrial);
         if(busy) Theme.Note("Another measurement is running, see the Test tab.");
     }
 
@@ -130,7 +141,7 @@ public sealed partial class MainWindow {
     });
 
     private void DrawTrial(PluginTrial trial) {
-        Theme.Section($"Testing {trial.Name}", "On, off and on again. Keep the camera and the place the same.");
+        Theme.Section($"Testing {trial.Name}", trial.Detailed ? "Detailed test. Keep the camera and the place the same." : "On, off and on again. Keep the camera and the place the same.");
         var size = new Vector2(ImGui.GetContentRegionAvail().X, 4 * Theme.Scale);
         var at = ImGui.GetCursorScreenPos();
         var draw = ImGui.GetWindowDrawList();
@@ -160,12 +171,32 @@ public sealed partial class MainWindow {
         if(ImGui.Button("Stop the test", tall)) plugin.StopTest();
     }
 
-    private static void DrawTried(string name, in TrialResult result) {
+    private void DrawTried(string name, in TrialResult result) {
         Theme.Section("Result of the plugin test");
         var numbers = $"{MathF.Abs(result.Saved):0.00} ms \u00B1 {result.Margin:0.00} a frame. {result.FpsWith:0} FPS with it, {result.FpsWithout:0} without it.";
         var crowd = result.Crowd ? " The number of characters changed meanwhile, so test again." : "";
         if(!result.Clear) Theme.Notice(FontAwesomeIcon.Question, Theme.Quiet, $"{name}: no clear difference", $"{numbers}{crowd}");
         else if(result.Saved > 0) Theme.Notice(FontAwesomeIcon.ExclamationTriangle, Theme.Warning, $"{name} costs time here", $"{numbers}{crowd}");
-        else Theme.Notice(FontAwesomeIcon.Check, Theme.Good, $"{name} costs nothing here", $"It was faster with it, by {numbers}{crowd}");
+        else Theme.Notice(FontAwesomeIcon.Check, Theme.Good, $"Faster with {name}", numbers);
+        if(result.Details is not { } rows) return;
+        if(detailRows.Of != rows) detailRows = (rows, rows.Select(row => (row.Name, row.On?.ToString("0.00") ?? "-",
+            row.Off?.ToString("0.00") ?? "-", row.Saved?.ToString("+0.00;-0.00;0.00") ?? "-")).ToArray());
+        Theme.Section("Detailed comparison", "The On column averages both runs with the plugin. Shared phases include the game and other plugins.");
+        using var table = ImRaii.Table("pluginDetails", 4, ImGuiTableFlags.BordersInnerH);
+        if(!table) return;
+        ImGui.TableSetupColumn("Per frame", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("On", ImGuiTableColumnFlags.WidthFixed, 78 * Theme.Scale);
+        ImGui.TableSetupColumn("Off", ImGuiTableColumnFlags.WidthFixed, 78 * Theme.Scale);
+        ImGui.TableSetupColumn("On - off", ImGuiTableColumnFlags.WidthFixed, 86 * Theme.Scale);
+        Theme.Headers("Per frame", "On", "Off", "On - off");
+        foreach(var row in detailRows.Rows) {
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(row.Name);
+            if(ImGui.IsItemHovered()) Theme.Tip("Detailed comparison", "Phases show active time and managed allocations on the main thread. Frame times with and without a GC pause show overlap, not its cause.",
+                "A dash means missing data or no matching frames. A positive difference means a higher value with the plugin.");
+            ImGui.TableNextColumn(); Theme.Right(row.On);
+            ImGui.TableNextColumn(); Theme.Right(row.Off);
+            ImGui.TableNextColumn(); Theme.Right(row.Difference);
+        }
     }
 }

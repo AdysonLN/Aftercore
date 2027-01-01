@@ -5,60 +5,65 @@ public enum ShadowStep { None = 0, Lamps = 1, Distance = 2, Both = Lamps | Dista
 
 // A single setting changes between two pairs of windows. Low FPS extends each window.
 // Work is the main thread's own, Load adds its wait for the render thread: fewer shadows shorten both.
-internal readonly record struct ShadowWindow(float Work, float Load, float Median, float P95, int Frames, int Applied, int Population) {
+internal readonly record struct ScaleWindow(float Work, float Load, float Median, float P95, int Frames, int Applied, int Population, float? LampMs) {
     public const int MinimumFrames = 10;
-    public bool ComparableTo(in ShadowWindow other) =>
+    public const float MinimumSaving = 0.15f;
+    public bool ComparableTo(in ScaleWindow other) =>
         Math.Abs(Population - other.Population) <= Math.Max(2, Population / 10);
 
-    public bool ImprovedBy(in ShadowWindow after) =>
+    public bool ImprovedBy(in ScaleWindow after, bool requireMedian) =>
         after.Applied * 2 >= after.Frames &&
-        Load - after.Load >= Math.Max(0.15f, Load * 0.015f) &&
+        Load - after.Load >= Math.Max(MinimumSaving, Load * 0.015f) &&
         // A drop in busy fraction alone can make a stalled frame look cheaper.
-        (Load >= Median * 0.7f || Median - after.Median >= Median * 0.015f) &&
+        (!requireMedian && Load >= Median * 0.7f || Median - after.Median >= Median * 0.015f) &&
         after.P95 <= P95 + Math.Max(0.5f, P95 * 0.03f);
 
-    public static ShadowWindow Pair(in ShadowWindow a, in ShadowWindow b) =>
-        new((a.Work + b.Work) / 2, (a.Load + b.Load) / 2, (a.Median + b.Median) / 2, (a.P95 + b.P95) / 2, a.Frames + b.Frames, a.Applied + b.Applied, b.Population);
+    public static ScaleWindow Pair(in ScaleWindow a, in ScaleWindow b) =>
+        new((a.Work + b.Work) / 2, (a.Load + b.Load) / 2, (a.Median + b.Median) / 2, (a.P95 + b.P95) / 2,
+            a.Frames + b.Frames, a.Applied + b.Applied, b.Population, (a.LampMs + b.LampMs) / 2);
 }
 
-internal sealed class ShadowTrial {
+internal enum ScaleStep { None, Lamps, Global, Distance, Physics, Characters }
+
+internal sealed class ScaleTrial {
     private const double RetrySeconds = 60;
-    private double lampsRetry, distanceRetry, globalRetry;
-    private ShadowWindow baseline;
-    public ShadowStep Pending { get; private set; }
+    private readonly double[] retry = new double[Enum.GetValues<ScaleStep>().Length];
+    private ScaleWindow baseline;
+    public ScaleStep Pending { get; private set; }
+
+    public static ShadowStep Shadow(ScaleStep step) => step switch {
+        ScaleStep.Lamps => ShadowStep.Lamps,
+        ScaleStep.Global => ShadowStep.Global,
+        ScaleStep.Distance => ShadowStep.Distance,
+        _ => ShadowStep.None
+    };
 
     public void Reset() {
-        Pending = ShadowStep.None;
-        lampsRetry = distanceRetry = globalRetry = 0;
+        Pending = ScaleStep.None;
+        Array.Clear(retry);
     }
 
-    public ShadowStep Start(double now, ShadowStep allowed, in ShadowWindow before) {
-        if(before.Frames < 2 * ShadowWindow.MinimumFrames) return ShadowStep.None;
-        baseline = before;
-        return Pending = Next(now, allowed);
-    }
+    public void Start(ScaleStep step, in ScaleWindow before) => (Pending, baseline) = (step, before);
+
+    public bool Ready(ScaleStep step, double now) => now >= retry[(int)step];
 
     /// <summary>What would be tried now: one that failed waits a minute first.</summary>
-    public ShadowStep Next(double now, ShadowStep allowed) =>
-        (allowed & ShadowStep.Lamps) != 0 && now >= lampsRetry ? ShadowStep.Lamps :
-        (allowed & ShadowStep.Global) != 0 && now >= globalRetry ? ShadowStep.Global :
-        (allowed & ShadowStep.Distance) != 0 && now >= distanceRetry ? ShadowStep.Distance : ShadowStep.None;
+    public ScaleStep NextShadow(double now, ShadowStep allowed) =>
+        (allowed & ShadowStep.Lamps) != 0 && Ready(ScaleStep.Lamps, now) ? ScaleStep.Lamps :
+        (allowed & ShadowStep.Global) != 0 && Ready(ScaleStep.Global, now) ? ScaleStep.Global :
+        (allowed & ShadowStep.Distance) != 0 && Ready(ScaleStep.Distance, now) ? ScaleStep.Distance : ScaleStep.None;
 
-    public bool ComparableTo(in ShadowWindow window) => baseline.ComparableTo(window);
+    public bool ComparableTo(in ScaleWindow window) => baseline.ComparableTo(window);
 
-    public bool Finish(double now, in ShadowWindow after) {
-        if(after.Frames < 2 * ShadowWindow.MinimumFrames || !baseline.ImprovedBy(after)) {
-            Abort(now);
-            return false;
-        }
-        Pending = ShadowStep.None;
+    public bool Accept(in ScaleWindow after) {
+        if(after.Frames < 2 * ScaleWindow.MinimumFrames ||
+           !baseline.ImprovedBy(after, Pending is ScaleStep.Physics or ScaleStep.Characters)) return false;
+        Pending = ScaleStep.None;
         return true;
     }
 
     public void Abort(double now) {
-        if(Pending == ShadowStep.Lamps) lampsRetry = now + RetrySeconds;
-        if(Pending == ShadowStep.Distance) distanceRetry = now + RetrySeconds;
-        if(Pending == ShadowStep.Global) globalRetry = now + RetrySeconds;
-        Pending = ShadowStep.None;
+        retry[(int)Pending] = now + RetrySeconds;
+        Pending = ScaleStep.None;
     }
 }
