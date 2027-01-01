@@ -254,12 +254,12 @@ internal static class Theme {
         return true;
     }
 
-    private static uint held;
+    private static uint held, completedHold;
     private static float heldFor;
     private static double doneAt = double.NegativeInfinity;
 
     /// <summary>For what can't be taken back: has to be held down until it's full.</summary>
-    public static bool Hold(string label, string done, float width) {
+    public static bool Hold(string label, string? done, float width, FontAwesomeIcon icon = FontAwesomeIcon.UndoAlt) {
         const float seconds = 0.8f;
         var size = new Vector2(width, 26 * Scale);
         var at = ImGui.GetCursorScreenPos();
@@ -267,13 +267,14 @@ internal static class Theme {
         var id = ImGui.GetID(label);
         var fired = false;
         if(ImGui.IsItemActive()) {
-            if(held != id) (held, heldFor) = (id, 0);
+            if(held != id || ImGui.IsItemActivated()) (held, heldFor) = (id, 0);
             var before = heldFor;
             heldFor += ImGui.GetIO().DeltaTime;
             fired = before < seconds && heldFor >= seconds;
-            if(fired) doneAt = ImGui.GetTime();
+            if(fired && done != null) (completedHold, doneAt) = (id, ImGui.GetTime());
+            if(fired && done == null) held = 0;
         } else if(held == id) held = 0;
-        var over = ImGui.GetTime() - doneAt < 1.5;
+        var over = completedHold == id && ImGui.GetTime() - doneAt is >= 0 and < 1.5;
         var draw = ImGui.GetWindowDrawList();
         var round = 6 * Scale;
         draw.AddRectFilled(at, at + size, U32(Pointed() ? Line : Field), round);
@@ -283,11 +284,11 @@ internal static class Theme {
             draw.AddRectFilled(at, at + size, U32(Accent), round);
             draw.PopClipRect();
         }
-        var text = over ? done : label;
+        var text = over && done != null ? done : label;
         var wide = ImGui.CalcTextSize(text);
         var x = at.X + (size.X - wide.X - 20 * Scale) / 2;
         var color = over ? Base : Text;
-        Icon(over ? FontAwesomeIcon.Check : FontAwesomeIcon.UndoAlt, new Vector2(x + 6 * Scale, at.Y + size.Y / 2), color, 12);
+        Icon(over ? FontAwesomeIcon.Check : icon, new Vector2(x + 6 * Scale, at.Y + size.Y / 2), color, 12);
         draw.AddText(new Vector2(MathF.Round(x + 20 * Scale), MathF.Round(at.Y + (size.Y - wide.Y) / 2)), U32(color), text);
         return fired;
     }

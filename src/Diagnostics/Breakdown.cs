@@ -8,8 +8,12 @@ public readonly record struct Part(string Name, float Ms, float Waiting, int Gro
 /// parts always add up to the frame.
 /// </summary>
 public sealed class Breakdown {
-    // 0-41 are the game's own: it runs a frame as 42 numbered lists of tasks. Seen in 2026.11.25.0000.0000.
+    // TaskManager.TaskList indices for GameVersion.Built. Keep gaps, including the unnamed character tasks.
+    internal const int HudInput = 14, SceneObjects = 18, SkeletonAnimation = 19, SkeletonPositions = 20;
+    internal const int BoneDrivers = 23, Physics = 25, SceneObjectsEnd = 27, PrepareViews = 28, Drawing = 30;
+    internal const int HudUpdate = 37, HudDraw = 41;
     public const int Phases = 42;
+    // Intervals measured separately from the game's task lists.
     public const int Between = Phases, Finishing = Phases + 1, Commands = Phases + 2, Present = Phases + 3, MainView = Phases + 4, LightViews = Phases + 5, Bones = Phases + 6, Handover = Phases + 7;
     public const int Count = Phases + 8;
     private const float Small = 0.03f;
@@ -17,16 +21,19 @@ public sealed class Breakdown {
     private static readonly Dictionary<int, string> Names = new() {
         [0] = "Frame start", [2] = "File streaming", [3] = "System checks", [7] = "Input devices", [9] = "Input devices, applied",
         [10] = "File loading", [11] = "Timelines: emotes, skills, cutscenes", [12] = "Collision", [13] = "Network messages",
-        [14] = "Game windows, input", [15] = "Collision, end", [16] = "Game logic: characters, actions, events", [17] = "Camera",
-        [18] = "Scene objects", [19] = "Skeleton animation", [20] = "Skeleton positions", [22] = "Head and eye tracking",
-        [23] = "Bone drivers", [25] = "Hair and cloth physics", [26] = "Timelines, end", [27] = "Scene objects, end",
-        [28] = "Drawing: preparing views and shadows", [30] = "Drawing: everything but the views", [32] = "Screenshots", [33] = "Housing",
-        [34] = "World layout", [35] = "Loaded resources", [37] = "Game windows, update", [39] = "Frame end", [41] = "Game windows, drawing",
-        [Between] = "Between frames and plugin updates", [Handover] = "Waiting for the render thread", [Finishing] = "Sorting draw commands, sound, the rest",
+        [HudInput] = "Game windows, input", [15] = "Collision, end", [16] = "Game logic: characters, actions, events", [17] = "Camera",
+        [SceneObjects] = "Scene objects", [SkeletonAnimation] = "Skeleton animation", [SkeletonPositions] = "Skeleton positions", [22] = "Head and eye tracking",
+        [BoneDrivers] = "Bone drivers", [Physics] = "Hair and cloth physics", [26] = "Timelines, end", [SceneObjectsEnd] = "Scene objects, end",
+        [PrepareViews] = "Drawing: preparing views and shadows", [Drawing] = "Drawing: everything but the views", [32] = "Screenshots", [33] = "Housing",
+        [34] = "World layout", [35] = "Loaded resources", [HudUpdate] = "Game windows, update", [39] = "Frame end", [HudDraw] = "Game windows, drawing",
+        [Between] = "Between frames and plugin updates", [Handover] = "Hand-over to the render thread", [Finishing] = "Sorting draw commands, sound, the rest",
         [Commands] = "Sending draw commands to the driver", [Present] = "Plugin windows, showing the picture",
         [MainView] = "Drawing: main view and sun shadows", [LightViews] = "Drawing: lamp shadows",
         [Bones] = "Shared bone processing",
     };
+
+    // Indices into Groups, GroupHelp and the corresponding UI colors.
+    private enum Category { Game, Characters, Drawing, Hud, Shared, Waiting }
 
     /// <summary>The parts in a few groups, each with its working time only, and all the waiting as the last one.</summary>
     public static readonly string[] Groups = { "Game", "Characters", "Drawing", "Game windows", "Shared", "Waiting" };
@@ -41,19 +48,19 @@ public sealed class Breakdown {
         ("Estimated time waiting for presentation, a frame limit, the render thread or other threads.", "A long wait for the render thread can come from shadows or the graphics card. Check frame limits before comparing results."),
     };
 
-    public static int Group(int part) => part switch {
-        >= 18 and <= 25 or 27 => 1,
-        28 or 30 or Finishing or Commands or MainView or LightViews or Handover => 2,
-        14 or 37 or 41 => 3,
-        Between or Present or Bones => 4,
-        _ => 0,
-    };
+    public static int Group(int part) => (int)(part switch {
+        >= SceneObjects and <= Physics or SceneObjectsEnd => Category.Characters,
+        PrepareViews or Drawing or Finishing or Commands or MainView or LightViews or Handover => Category.Drawing,
+        HudInput or HudUpdate or HudDraw => Category.Hud,
+        Between or Present or Bones => Category.Shared,
+        _ => Category.Game,
+    });
 
     public static float[] GroupMs(float[] parts) {
         var all = new float[Groups.Length];
         for(var i = 0; i < Count; i++) {
             all[Group(i)] += parts[i] - parts[Count + i];
-            all[^1] += parts[Count + i];
+            all[(int)Category.Waiting] += parts[Count + i];
         }
         return all;
     }
@@ -122,6 +129,6 @@ public sealed class Breakdown {
         var all = Enumerable.Range(0, Count).Select(i => new Part(Name(i), parts[i], parts[Count + i], Group(i))).ToArray();
         var small = all.Where(p => p.Ms < Small).ToArray();
         return all.Where(p => p.Ms >= Small).OrderByDescending(p => p.Ms)
-            .Append(new Part($"{small.Length} smaller ones", small.Sum(p => p.Ms), small.Sum(p => p.Waiting), 0)).ToArray();
+            .Append(new Part($"{small.Length} smaller ones", small.Sum(p => p.Ms), small.Sum(p => p.Waiting), (int)Category.Game)).ToArray();
     }
 }

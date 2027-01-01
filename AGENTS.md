@@ -24,7 +24,7 @@ The way of one frame: `Places` picks the preset, `CharacterPolicy.Filter` takes 
 ## Never
 
 - **Never write the game's settings.** Every change is in memory only, and the game's own value comes back when Aftercore is switched off, unloaded, or the game's settings window opens. Hold a value with `Held<T>`. `Tests/SafetyTests.cs` looks for this in the built plugin.
-- **Never go round `CharacterPolicy`.** With Penumbra or a known sync client loaded, physics, draw limits and shadows of single characters are left alone. That a character isn't in a client's list is no permission.
+- **Never go round `CharacterPolicy`.** With Penumbra or a known sync client loaded, leave draw limits and individual shadows alone. Physics stays protected except for the player's explicit, area-local Custom experiment and its dedicated A/B test. Never save consent or enable it through a preset or scaler. That a character isn't in a client's list is no permission.
 - **Never touch these at all:** level of detail (reported to crash synced characters), the HighFpsPhysics plugin and what it changes, character models, redraws, skeleton synchronization, and reusing one character's pose for another.
 - **Never hide characters in a duty,** and never change Group pose or cutscenes unless the player chose a preset for them. Vanilla means that nothing is changed.
 - **Never trust an address after a patch.** Hooks and signatures belong to one game version (`GameVersion.Built`). What isn't found is switched off and says so.

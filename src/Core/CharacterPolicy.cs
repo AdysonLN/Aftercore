@@ -7,18 +7,23 @@ internal readonly record struct CharacterPolicy(string? Guard, bool Duty, bool H
 
     public static CharacterPolicy For(string? detected, bool manual, bool loading, in Situation situation) =>
         new(loading ? "Loading" : situation.Staged ? "Group pose or cutscene" :
-            detected ?? (manual ? "Always on" : null), situation.Duty, situation.House);
+            detected ?? (manual ? "Always on" : null), situation.Duty, situation.House) { Manual = manual };
 
-    public static bool RequiresProtection(string name) => name.ToUpperInvariant() is
-        "PENUMBRA" or "LIGHTLESSSYNC" or "MARESEMPITERNE" or "UMBRAERESYNCHRONOS" or "PLAYERSYNC" or "WTSYNC";
+    private static readonly HashSet<string> Guards = new(StringComparer.OrdinalIgnoreCase) {
+        "Penumbra", "LightlessSync", "MareSempiterne", "umbraeReSynchronos", "PlayerSync", "WTSync"
+    };
 
-    public Overrides Filter(in Overrides requested) {
+    public static bool RequiresProtection(string name) => Guards.Contains(name);
+    private bool Manual { get; init; }
+    public bool CanExperiment => !Manual && !Duty && Guard != null && RequiresProtection(Guard);
+
+    public Overrides Filter(in Overrides requested, float? experimentalPhysics = null) {
         var shadows = Protected && requested.Characters == CharacterShadows.NearOnly
             ? CharacterShadows.Game : requested.Characters;
         return requested with {
             Characters = shadows,
             NearRange = shadows == CharacterShadows.NearOnly ? requested.NearRange : Overrides.None.NearRange,
-            PhysicsRange = Protected ? null : requested.PhysicsRange,
+            PhysicsRange = !Protected ? requested.PhysicsRange : CanExperiment ? experimentalPhysics : null,
             Visible = Protected || Duty ? null : requested.Visible,
             Effects = House ? requested.Effects : null
         };

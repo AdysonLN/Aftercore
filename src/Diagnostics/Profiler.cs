@@ -14,7 +14,7 @@ namespace Aftercore;
 public enum Detail { Off, Waits, Parts, Header }
 
 /// <summary>Measures the frame on the game thread. Original game callbacks always run.</summary>
-public sealed unsafe class Profiler : IDisposable {
+public sealed unsafe partial class Profiler : IDisposable {
     private const int Kept = 1200;
     private const uint LightViews = 24;     // RenderViews 0-23: six faces for each of four lights
     private const uint MainView = 30;
@@ -34,8 +34,11 @@ public sealed unsafe class Profiler : IDisposable {
     // Inside Manager.Render, and the only caller of the function that Customize+ and Slappy move bones in
     private const string BonesSignature = "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 70 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 60 48 8B D9 48 8D 0D ?? ?? ?? ??";
 
-    [DllImport("kernel32.dll")] private static extern bool QueryThreadCycleTime(nint thread, out ulong cycles);
-    [DllImport("kernel32.dll")] private static extern nint GetCurrentThread();
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool QueryThreadCycleTime(nint thread, out ulong cycles);
+
+    [LibraryImport("kernel32.dll")] internal static partial nint GetCurrentThread();
 
     private readonly IGameInteropProvider interop;
     private readonly IPluginLog log;
@@ -44,8 +47,14 @@ public sealed unsafe class Profiler : IDisposable {
     private readonly Breakdown breakdown = new();
     private PhaseAllocations allocations;
     private bool inspecting;
+    private volatile bool preparing;
     private long prepared;
     private int skeletons;
+    // One atomic addition per worker completion. A frame boundary must never split the count from its ticks.
+    // The low 20 bits allow over a million completions per frame. The upper 44 hold summed stopwatch ticks.
+    private const int CountBits = 20;
+    private const long CountMask = (1L << CountBits) - 1;
+    private long workerPreparation;
     private Hook<RenderDelegate>? renderHook;
     private Hook<RenderViewDelegate>? viewHook;
     private Hook<PhaseDelegate>? phaseHook;
@@ -80,28 +89,34 @@ public sealed unsafe class Profiler : IDisposable {
     public float CoresUsed { get; private set; } = float.NaN;
     public float[] Graph { get; } = new float[240];
 
-    public Profiler(ISigScanner scanner, IGameInteropProvider interop, IPluginLog log) {
+    internal Profiler(IGameInteropProvider interop, IPluginLog log) {
         this.interop = interop;
         this.log = log;
+    }
+
+    internal void Initialize(NativeCode code) {
         Task.Run(Calibrate);
         Add(ref renderHook, (nint)Manager.MemberFunctionPointers.Render, Render);
         Add(ref viewHook, (nint)Manager.MemberFunctionPointers.RenderView, RenderView);
         Add(ref commandsHook, (nint)ImmediateContext.MemberFunctionPointers.ProcessCommands, Commands);
         Add(ref presentHook, (nint)SwapChain.MemberFunctionPointers.Present, Present);
-        Add(ref bonesHook, scanner.TryScanText(BonesSignature, out var bones) ? bones : 0, Bones);
-        Add(ref handoverHook, scanner.TryScanText(HandoverSignature, out var handover) ? handover : 0, HandOver);
+        Add(ref bonesHook, code.Unique(BonesSignature), Bones);
+        Add(ref handoverHook, code.Unique(HandoverSignature), HandOver);
         Add(ref prepareHook, (nint)BonePhysicsModule.MemberFunctionPointers.CreateJobData, Prepare);
         // (all 42 are the same class, whose second virtual function runs the tasks in its list)
-        var phases = Framework.Instance()->TaskManager.TaskList;
-        Add(ref phaseHook, phases == null ? 0 : (*(nint**)phases)[1], Phase);
-    }
+        var framework = Framework.Instance();
+        var phases = framework == null ? null : framework->TaskManager.TaskList;
+        var table = phases == null ? null : *(nint**)phases;
+        const int runTasks = 1;
+        Add(ref phaseHook, table == null ? 0 : table[runTasks], Phase);
 
-    private void Add<T>(ref Hook<T>? field, nint address, T detour) where T : Delegate {
-        try {
-            if(address == 0) throw new InvalidOperationException("Not found in this game version.");
-            Volatile.Write(ref field, interop.HookFromAddress(address, detour));
-        } catch(Exception ex) {
-            log.Warning(ex, $"Hook unavailable for {typeof(T).Name}, the rest still works.");
+        void Add<T>(ref Hook<T>? field, nint address, T detour) where T : Delegate {
+            try {
+                if(!code.Contains(address)) throw new InvalidOperationException("Missing or outside game code.");
+                Volatile.Write(ref field, interop.HookFromAddress(address, detour));
+            } catch(Exception ex) {
+                log.Warning(ex, $"Hook unavailable for {typeof(T).Name}, the rest still works.");
+            }
         }
     }
 
@@ -175,14 +190,29 @@ public sealed unsafe class Profiler : IDisposable {
     // Runs for every skeleton with hair or cloth, so it only takes the time and leaves the phases alone.
     private void Prepare(BonePhysicsModule* self, BonePhysicsUpdater* updater) {
         var hook = Ready(ref prepareHook);
-        if(!inspecting || Environment.CurrentManagedThreadId != frameThread) {
+        if(!preparing) {
             hook.OriginalDisposeSafe(self, updater);
             return;
         }
         var start = Stopwatch.GetTimestamp();
         hook.OriginalDisposeSafe(self, updater);
-        prepared += Stopwatch.GetTimestamp() - start;
-        skeletons++;
+        Prepared(Stopwatch.GetTimestamp() - start, Environment.CurrentManagedThreadId == frameThread);
+    }
+
+    internal void Prepared(long ticks, bool onFrameThread) {
+        if(onFrameThread) {
+            prepared += ticks;
+            skeletons++;
+            return;
+        }
+        Interlocked.Add(ref workerPreparation, (ticks << CountBits) | 1L);
+    }
+
+    internal PhysicsPreparation TakePreparation() {
+        var workers = Interlocked.Exchange(ref workerPreparation, 0);
+        var all = new PhysicsPreparation(skeletons, Ms(prepared), (int)(workers & CountMask), Ms(workers >>> CountBits));
+        (skeletons, prepared) = (0, 0);
+        return all;
     }
 
     private nint Bones(nint a, nint b, nint c, nint d) {
@@ -256,13 +286,15 @@ public sealed unsafe class Profiler : IDisposable {
     }
 
     /// <summary>Once a frame, always from the same place on the game's thread and outside every hook here. Null while off, and for the first one.</summary>
-    /// <param name="inspect">Also counts what the phases allocate and how long physics takes to prepare.</param>
-    public FrameSample? Frame(bool inspect = false) {
+    /// <param name="inspect">Also counts what the phases allocate.</param>
+    /// <param name="physics">And how long physics takes to prepare.</param>
+    public FrameSample? Frame(bool inspect = false, bool physics = false) {
         var allocated = inspecting ? allocations.Finish() : default(PhaseBytes?);
-        var preparation = inspecting && prepareHook is { IsEnabled: true } ? new PhysicsPreparation(skeletons, Ms(prepared)) : default(PhysicsPreparation?);
-        (skeletons, prepared) = (0, 0);
+        var all = preparing || physics ? TakePreparation() : default;
+        var preparation = preparing && prepareHook is { IsEnabled: true } ? all : default(PhysicsPreparation?);
         inspecting = inspect && Wanted == Detail.Parts && CanSplit;
-        Set(prepareHook, inspecting);
+        preparing = inspecting && physics;
+        Set(prepareHook, preparing);
         frameThread = Environment.CurrentManagedThreadId;
         if(Wanted != detail) Change(Wanted);
         if(detail == Detail.Off) return null;
@@ -326,13 +358,21 @@ public sealed unsafe class Profiler : IDisposable {
     }
 
     public void Dispose() {
-        phaseHook?.Dispose();
-        commandsHook?.Dispose();
-        presentHook?.Dispose();
-        viewHook?.Dispose();
-        renderHook?.Dispose();
-        bonesHook?.Dispose();
-        handoverHook?.Dispose();
-        prepareHook?.Dispose();
+        Release(phaseHook);
+        Release(commandsHook);
+        Release(presentHook);
+        Release(viewHook);
+        Release(renderHook);
+        Release(bonesHook);
+        Release(handoverHook);
+        Release(prepareHook);
+
+        void Release<T>(Hook<T>? hook) where T : Delegate {
+            try {
+                hook?.Dispose();
+            } catch(Exception ex) {
+                log.Error(ex, $"Failed to remove {typeof(T).Name}.");
+            }
+        }
     }
 }

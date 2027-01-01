@@ -1,7 +1,7 @@
 name: build
 
-# Every pull request is checked, built and tested. A push to main goes through the same and is then released, as the very
-# package that was tested. Nothing here ever writes to main.
+# Every pull request is checked, built and tested. A push to main goes through the same and is then released: the very
+# plugin that was tested, with the downloads so far added to its manifest. Nothing here ever writes to main.
 on:
   pull_request:
   push:

@@ -53,7 +53,7 @@ internal static class TestReport {
             Line($"{run.Round},{run.Index},\"{name}\",{run.Variant.Measure},{s.Frames},{s.MedianMs:F3},{s.P95Ms:F3},{s.P99Ms:F3},{run.Saved:F3},{s.OverBudget},{s.Busy:F3},{Time(s.RenderMs, "F3")},{Time(s.MainViewMs, "F3")},{Time(s.LightViewsMs, "F3")},{s.GcMs * s.Frames:F3},{s.Acted:F3},{run.Shown:F1},{run.Total:F1},{run.Resting:F1},{s.Reloads}");
         }
         text.AppendLine("View and render timings require Parts detail. Counts are frame averages. Resting counts skipped physics callbacks.");
-        text.AppendLine("Budget and waits by variant. FPS uses all measured frames. Finishing includes multiple tasks and cannot identify the cause of a wait. Render is the main thread waiting for the game's render thread.");
+        text.AppendLine("Budget and waits by variant. FPS uses all measured frames. Finishing includes multiple tasks and cannot identify the cause of a wait. Render is the part of the hand-over to the render thread in which the main thread slept. Time it was busy there isn't included.");
         text.AppendLine("id,frames,fps,overBudget,latePercent,finishingWaitMs,presentWaitMs,gcMsPerFrame,renderWaitMs");
         foreach(var group in test.Runs().GroupBy(r => r.Index).OrderBy(g => g.Key)) {
             var count = group.Sum(r => r.Summary.Frames);

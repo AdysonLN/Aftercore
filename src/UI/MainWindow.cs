@@ -7,7 +7,7 @@ using Dalamud.Interface.Windowing;
 
 namespace Aftercore;
 
-public sealed class MainWindow : Window, IDisposable {
+public sealed partial class MainWindow : Window, IDisposable {
     private static readonly (Place Place, FontAwesomeIcon Icon, string Name, string Short, string About)[] Rules = {
         (Place.Pose, FontAwesomeIcon.Camera, "Group pose", "While you take pictures", "Hair and shadows are on show there, so vanilla is a good choice."),
         (Place.Cutscene, FontAwesomeIcon.Film, "Cutscenes", "Story scenes, in duties too", "Vanilla shows them as they were made."),
@@ -19,10 +19,10 @@ public sealed class MainWindow : Window, IDisposable {
     private static readonly string[] PresetNames = Presets.All.Select(Presets.Name).ToArray();
     private static readonly string[] RuleNames = PresetNames.Prepend("Same as elsewhere").ToArray();
     private static readonly string[] ShadowNames = { "Nobody", "Near me" }, PhysicsNames = { "Near me", "Only me", "Nobody" };
-    private static readonly string[] Pages = { "Home", "Advanced", "Stats", "Test" };
-    private static readonly FontAwesomeIcon[] PageIcons = { FontAwesomeIcon.Home, FontAwesomeIcon.SlidersH, FontAwesomeIcon.ChartBar, FontAwesomeIcon.Flask };
+    private static readonly string[] Pages = { "Home", "Advanced", "Stats", "Plugins", "Test" };
+    private static readonly FontAwesomeIcon[] PageIcons = { FontAwesomeIcon.Home, FontAwesomeIcon.SlidersH, FontAwesomeIcon.ChartBar, FontAwesomeIcon.Plug, FontAwesomeIcon.Flask };
     private const float Width = 540, Shortest = 320;
-    private const int FewParts = 8;
+    private const int FewParts = 8, PluginsPage = 3;
 
     private readonly Plugin plugin;
     private readonly TitleBarButton closeButton, foldButton;
@@ -44,7 +44,8 @@ public sealed class MainWindow : Window, IDisposable {
     public IFontHandle Big { get; }
     /// <summary>Open, and not folded up or hidden with the game's interface.</summary>
     public bool Looking => IsOpen && Environment.TickCount64 - drawnAt < 500;
-    internal Detail Measurement => page == 2 ? Detail.Parts : Detail.Header;
+    internal Detail Measurement => page is 2 or PluginsPage ? Detail.Parts : Detail.Header;
+    internal bool LookingAtPlugins => Looking && page == PluginsPage;
 
     public MainWindow(Plugin plugin, IFontAtlas fonts) : base("Aftercore", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse) {
         this.plugin = plugin;
@@ -95,6 +96,14 @@ public sealed class MainWindow : Window, IDisposable {
         foldButton.Icon = FontAwesomeIcon.ChevronDown;
         foldButton.IconOffset = new(2, 1);
         using var inside = Theme.Inside();
+        if(plugin.NativeBlocked) {
+            if(plugin.CompatibilityProblem is { } problem)
+                Theme.Notice(FontAwesomeIcon.ExclamationTriangle, Theme.Warning, "Aftercore is paused", $"{problem}\nCheck for updates in /xlplugins.");
+            else
+                Theme.Notice(FontAwesomeIcon.HourglassHalf, Theme.Quiet, "Checking the game version", "Aftercore will stay paused until it can verify this version.");
+            height = MathF.Ceiling(ImGui.GetCursorPosY() / Theme.Scale) + 8;
+            return;
+        }
         drawnAt = Environment.TickCount64;
         if(summed != plugin.Profiler.Summed) {
             summed = plugin.Profiler.Summed;
@@ -140,7 +149,11 @@ public sealed class MainWindow : Window, IDisposable {
     public override void OnOpen() => plugin.DrawCost.Forget();
 
     private void DrawPage() {
-        if(plugin.Policy.Guard is { } reason && page != 2) {
+        if(plugin.ExperimentalPhysics != null) {
+            if(Theme.Notice(FontAwesomeIcon.ExclamationTriangle, Theme.Warning, "Experimental physics may cause crashes",
+                $"Physics calls skipped last frame: {plugin.Crowd.Resting}", "End experiment"))
+                plugin.SetPhysicsExperiment(null);
+        } else if(plugin.Policy.Guard is { } reason && page is not (2 or PluginsPage)) {
             Theme.Notice(FontAwesomeIcon.ShieldAlt, Theme.Quiet, $"Character protection is on: {reason}");
             Theme.Tip("Character protection", "Physics limits, character limits and nearby-only shadows are paused. Your choices stay saved. Global shadows remain available.");
         }
@@ -148,6 +161,10 @@ public sealed class MainWindow : Window, IDisposable {
             case 0: DrawHome(); break;
             case 1: DrawAdvanced(); break;
             case 2: DrawStats(); break;
+            case PluginsPage:
+                DrawPlugins();
+                ImGui.Dummy(new Vector2(0, 2 * Theme.Scale));
+                break;
             default: DrawTest(); break;
         }
     }
@@ -252,6 +269,11 @@ public sealed class MainWindow : Window, IDisposable {
             if(Theme.Notice(FontAwesomeIcon.ExclamationTriangle, Theme.Bad, "Part of it doesn't work", "Not found in this version of the game.", "Show which")) page = 1;
         }
 
+        if(plugin.Watch.LivePoseOn) {
+            ImGui.Dummy(new Vector2(0, 2 * Theme.Scale));
+            LivePoseNotice();
+        }
+
         Theme.Section("Presets by place", "It switches by itself. If more than one fits, the upper one counts.");
         foreach(var rule in Rules) PlaceRow(rule.Place, rule.Icon, rule.Name, rule.Place == Place.Crowd ? $"{plugin.Crowd.Living} around you now" : rule.Short, rule.About);
         Row(null, "", "Counts as a crowd from", () => Theme.Slider("##from", ref config.CrowdFrom, 5, 100, 25, "", ValueWidth));
@@ -261,7 +283,6 @@ public sealed class MainWindow : Window, IDisposable {
 
     // Where you are, and what the cards below it change.
     private (FontAwesomeIcon, Vector4, string, string) Here() {
-        if(plugin.VersionUnknown) return (FontAwesomeIcon.HourglassHalf, Theme.Warning, "Waiting for the game's version", "Nothing is changed until Aftercore knows which version this is.");
         if(plugin.Updated) return (FontAwesomeIcon.ExclamationTriangle, Theme.Warning, "The game was updated", "Aftercore is off. If the game runs well, choose a preset to go on.");
         if(plugin.Test != null) return (FontAwesomeIcon.Flask, Theme.Warning, "A test is running", "It decides for itself what's cut until it's done.");
         if(!plugin.Config.Enabled) return (FontAwesomeIcon.PowerOff, Theme.Warning, "Aftercore is off", "The game runs exactly as you set it up. Choose a preset to switch it on.");
@@ -365,6 +386,7 @@ public sealed class MainWindow : Window, IDisposable {
             var wide = ImGui.GetContentRegionAvail().X;
             ImGui.SetCursorPos(new Vector2(end.X + wide - 186 * Theme.Scale, end.Y - ImGui.GetTextLineHeight() - 14 * Theme.Scale));
             if(Theme.Hold("Hold to reset this tab", "Reset", 186 * Theme.Scale)) {
+                plugin.SetPhysicsExperiment(null);
                 config.ResetAdvanced();
                 unsaved = true;
             }
@@ -418,22 +440,54 @@ public sealed class MainWindow : Window, IDisposable {
     private void DrawManual() {
         var (config, usual) = (plugin.Config, Fresh);
         Row(FontAwesomeIcon.ShieldAlt, "Always protect characters", "Applies to all presets and tests", ref config.AlwaysProtectCharacters, null);
-        Theme.Tip("Always protect characters", "Use this for other sync clients. Protection stays active automatically when Penumbra or a recognized sync client is loaded.");
-        using(ImRaii.Disabled(plugin.Policy.Protected)) DrawCharacterLimits();
+        Theme.Tip("Always protect characters", "Also protects unrecognized sync clients and blocks experimental physics.");
+        DrawCharacterLimits();
         DrawEnvironment();
     }
 
     private void DrawCharacterLimits() {
         var (config, usual) = (plugin.Config, Fresh);
         if(plugin.Crowd.PhysicsProblem is { } problem) Problem(FontAwesomeIcon.Wind, "Hair and cloth physics", problem);
+        else if(plugin.Policy.CanExperiment && !config.AlwaysProtectCharacters) DrawPhysicsExperiment();
         else {
+            using var paused = ImRaii.Disabled(plugin.Policy.Protected);
             Row(FontAwesomeIcon.Wind, "Hair and cloth physics", "Who keeps it", ref config.UsePhysics, PhysicsChoice);
             Theme.Tip("Hair and cloth physics", "Hair, skirts and capes of everyone else hang still.");
             if(config is { UsePhysics: true, Physics: PhysicsFor.NearMe }) Below("Near means up to", () => Theme.Slider("##physics", ref config.PhysicsRange, 3, 50, usual.PhysicsRange, " yalms", ValueWidth));
         }
+        using var locked = ImRaii.Disabled(plugin.Policy.Protected);
         Row(FontAwesomeIcon.Users, "Characters shown", $"{plugin.Crowd.Shown} of {plugin.Crowd.Total} now", ref config.UseVisible, () => Theme.Slider("##visible", ref config.Visible, 10, 200, usual.Visible, "", ValueWidth));
         Theme.Tip("Characters shown", "At most this many. You, your target and your party always come first, and it never applies in duties.",
             "People at the edge of the limit load again whenever they come nearer. With LightlessSync or PlayerSync that can cost more than it saves, so no preset uses it.");
+    }
+
+    private void DrawPhysicsExperiment() {
+        using var unavailable = ImRaii.Disabled(!plugin.CanExperiment || plugin.Capture != null || plugin.Trial != null);
+        if(plugin.ExperimentalPhysics is not { } range) {
+            Row(FontAwesomeIcon.Wind, "Experimental physics", plugin.Active.Preset == Preset.Custom
+                ? "Redraws may crash the game" : "Requires active Custom", () => {
+                if(Theme.Hold("Hold to unlock", null, ValueWidth, FontAwesomeIcon.LockOpen))
+                    plugin.SetPhysicsExperiment(Overrides.OnlyMe);
+                return false;
+            });
+            Theme.Tip("Experimental physics", "Pauses hair and cloth physics on other models, including synced players, NPCs and weapons. Redraws may cause a crash.",
+                "Only in this area. Character limits and individual shadows stay protected.");
+            return;
+        }
+        Row(FontAwesomeIcon.Wind, "Hair and cloth physics", "Who keeps it in this area", () => {
+            var mode = range switch { Overrides.OnlyMe => PhysicsFor.OnlyMe, Overrides.Nobody => PhysicsFor.Nobody, _ => PhysicsFor.NearMe };
+            var chosen = (int)mode;
+            if(Theme.Segments("##experimental", PhysicsNames, ref chosen, ValueWidth))
+                plugin.SetPhysicsExperiment((PhysicsFor)chosen switch {
+                    PhysicsFor.OnlyMe => Overrides.OnlyMe, PhysicsFor.Nobody => Overrides.Nobody, _ => Fresh.PhysicsRange
+                });
+            return false;
+        }, true);
+        if(range > 0) Row(null, "", "Near means up to", () => {
+            if(Theme.Slider("##experimentRange", ref range, 3, 50, Fresh.PhysicsRange, " yalms", ValueWidth))
+                plugin.SetPhysicsExperiment(range);
+            return false;
+        });
     }
 
     private void DrawEnvironment() {
@@ -498,7 +552,7 @@ public sealed class MainWindow : Window, IDisposable {
     // When it can't do what it was switched on for.
     private void ScalingNotice() {
         var (config, scaler) = (plugin.Config, plugin.Scaler);
-        if(!config.Enabled || plugin.Test != null || plugin.SettingsOpen || plugin.VersionUnknown) return;
+        if(!config.Enabled || plugin.Test != null || plugin.SettingsOpen) return;
         var vanilla = plugin.Active.Preset == Preset.Vanilla;
         var beyond = scaler.Exhausted && plugin.Profiler.Recent.MedianMs > 1000f / config.TargetFps;
         if(!vanilla && !scaler.RenderBound && !beyond) return;
@@ -524,7 +578,6 @@ public sealed class MainWindow : Window, IDisposable {
         if(scaler.PendingShadow == ShadowStep.Lamps) return "Testing lamp shadows";
         if(scaler.PendingShadow == ShadowStep.Global) return "Testing character shadows";
         if(scaler.PendingShadow == ShadowStep.Distance) return "Testing shadow distance";
-        if(plugin.VersionUnknown) return "Waiting for the game's version";
         if(!scaler.Cutting) return scaler.Exhausted || scaler.RenderBound ? "No further cuts available" : "No extra cuts";
         if(scaler.Characters is { } limit) return $"Character limit {limit}" + (limit == plugin.Config.FewestCharacters ? " (minimum)" : "");
         if(scaler.Physics) return scaler.Shadows ? "Physics and shadows" : "Physics";
@@ -667,12 +720,15 @@ public sealed class MainWindow : Window, IDisposable {
     private void DrawTest() {
         var (config, usual) = (plugin.Config, Fresh);
         Theme.Section("Does it help?", "Measured on your PC. Best somewhere busy and without a frame limit.");
+        if(plugin.Trial is { } trial) {
+            if(Theme.Notice(FontAwesomeIcon.Plug, Theme.Quiet, $"{trial.Name} is being tested", "Only one measurement runs at a time.", "Show the plugin test")) page = PluginsPage;
+            return;
+        }
         if(plugin.Capture is { } capture) {
             ImGui.Text("Recording current scene");
             ImGui.SameLine();
             Theme.Right($"{Math.Ceiling(BaselineCapture.Seconds - capture.Elapsed):0} s left");
-            Theme.Note("Recording restarts after focus loss or a settings change. You can close this window.");
-            if(ImGui.Button("Stop recording")) plugin.StopTest();
+            if(Theme.Notice(FontAwesomeIcon.Video, Theme.Quiet, "Stay in this scene", "It starts again after focus loss or a settings change. You can close this window.", "Stop recording")) plugin.StopTest();
             return;
         }
         if(plugin.Test is { } test) {
@@ -685,8 +741,7 @@ public sealed class MainWindow : Window, IDisposable {
             ImGui.Text(test.Current.Name);
             ImGui.SameLine();
             Theme.Right($"{Math.Ceiling(test.SecondsLeft):0} s left");
-            Theme.Note("Keep the camera still. Losing focus restarts the current round.");
-            if(ImGui.Button("Stop the test")) plugin.StopTest();
+            if(Theme.Notice(FontAwesomeIcon.Video, Theme.Quiet, "Keep the camera still", "Losing focus restarts the current round.", "Stop the test")) plugin.StopTest();
             return;
         }
         Row(FontAwesomeIcon.Stopwatch, "CPU Inspector", "Current scene and slow frames", () => {
@@ -704,7 +759,16 @@ public sealed class MainWindow : Window, IDisposable {
                 testLabels[(int)kind] = $"Test {subject} (~{minutes:0} min)###test{kind}";
             }
         }
-        using(ImRaii.Disabled(!plugin.Shadows.Ready)) {
+        if(!config.Enabled) Theme.Note("Switch Aftercore on to run tests that change game effects.");
+        if(plugin.ExperimentalPhysics != null) {
+            Row(FontAwesomeIcon.Wind, "Experimental physics", "Game vs. selected limit", () => {
+                var seconds = 2 * config.TestRounds * (config.TestSeconds + AbTest.SettleSeconds);
+                if(ImGui.Button($"Test physics (~{seconds:0} s)", new Vector2(ValueWidth, 26 * Theme.Scale))) plugin.StartPhysicsTest();
+                return false;
+            });
+            Theme.Tip("Test physics", "Compares game physics with your limit. Both runs use game defaults for other controls. Starting another A/B test ends the experiment.");
+        }
+        using(ImRaii.Disabled(!config.Enabled || !plugin.Shadows.Ready)) {
             Start(TestOf.Presets, FontAwesomeIcon.BalanceScale, "The presets", "Which one is worth it here", "Every preset against vanilla.");
             Start(TestOf.Controls, FontAwesomeIcon.SlidersH, "Every control", "What each one saves alone", "Uses the values from the Advanced tab, switched on or not. Also measures what name plates cost.", leftOut);
             Start(TestOf.Shadows, FontAwesomeIcon.Lightbulb, "Shadow costs", "Lamp shadows and distance", "Compares vanilla, zero shadow lamps, your Advanced distance and both changes together.");
@@ -714,11 +778,16 @@ public sealed class MainWindow : Window, IDisposable {
         Theme.Tip("Rounds", "Everything is measured once a round, in a different order each time.");
         Row(FontAwesomeIcon.Clock, "Time for each", "In every round", () => Theme.Slider("##seconds", ref config.TestSeconds, 2, 15, usual.TestSeconds, " s", ValueWidth));
         if(plugin.Results is { } results) DrawResults(results);
-        if(plugin.ResultNote.Length > 0) {
-            ImGui.Dummy(new Vector2(0, 4 * Theme.Scale));
-            Theme.Notice(FontAwesomeIcon.ExclamationTriangle, Theme.Warning, "About this measurement", plugin.ResultNote);
-        }
-        if(plugin.SavedReport is { } path) Theme.Note($"Saved to {path}");
+        DrawSaved();
+    }
+
+    // What there is to say about the last measurement, and where its report is.
+    private void DrawSaved() {
+        if(plugin.ResultNote.Length > 0 || plugin.SavedReport != null) ImGui.Dummy(new Vector2(0, 4 * Theme.Scale));
+        if(plugin.ResultNote.Length > 0) Theme.Notice(FontAwesomeIcon.ExclamationTriangle, Theme.Warning, "About this measurement", plugin.ResultNote);
+        if(plugin.SavedReport is not { } path) return;
+        if(Theme.Notice(FontAwesomeIcon.Check, Theme.Good, "Report saved", Path.GetFileName(path), "Open reports folder")) plugin.ShowReport();
+        Theme.Tip("Report saved", path);
     }
 
     private void Start(TestOf what, FontAwesomeIcon icon, string name, string about, string help, List<string>? without = null) {
@@ -768,7 +837,7 @@ public sealed class MainWindow : Window, IDisposable {
                 }
             }
         }
-        if(reloads) Theme.Note("Characters reappeared during the test. Hover over a setting for counts.");
+        if(reloads) Theme.Notice(FontAwesomeIcon.Users, Theme.Warning, "Characters reappeared during the test", "Point at a setting to see how often.");
         static void RightIn(string text, Vector4 color) {
             using(ImRaii.PushColor(ImGuiCol.Text, color)) Theme.Right(text);
         }

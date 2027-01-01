@@ -16,7 +16,7 @@
 </p>
 
 > [!WARNING]
-> **Pre-release.** Aftercore changes the game's memory while it runs, and a mistake there can crash the game. After a game patch it stays off until you switch it on again.
+> **Pre-release.** Aftercore changes the game's memory while it runs, and a mistake there can crash the game. After a patch, native features stay off until an Aftercore release supports the new game build. Check for updates in `/xlplugins`.
 
 <p align="center">
   <img src="images/home.png" width="380" alt="The Home tab: five presets, and a preset for each kind of place">
@@ -32,6 +32,7 @@ In a crowd the game waits for one busy CPU thread, and a faster graphics card ch
 - **Places.** Crowds, houses and duties can each have their own preset. Group pose and cutscenes stay untouched unless you choose otherwise.
 - **Adaptive scaling.** Set a target FPS. It cuts only while you are below it, and takes back a shadow cut that didn't help.
 - **Stats.** Where each frame's time goes, part by part.
+- **Plugins.** Shows what each of your plugins takes of a frame, names the ones that work inside the game's own bones and physics, and measures any of them with a simple on, off and on again. It also tells you when LivePose is on in Simple Heels, which it is by default. It never switches another plugin by itself.
 - **Tests.** It switches settings back and forth in your scene and tells you what each one saves, with the margin of error.
 
 ## Will it help you?
@@ -52,7 +53,8 @@ The first is an extreme case. Expect something like the second, and use the **Te
 ## What it leaves alone
 
 - **Your game settings.** Nothing is ever saved over them. They are back when you switch Aftercore off, open the game's settings or remove the plugin.
-- **Mods and sync.** With Penumbra or a known sync client loaded, it doesn't touch the physics, visibility or shadows of single characters. Is your sync client not recognized? Switch on **Always protect characters** in the Advanced tab.
+- **Mods and sync.** With Penumbra or a known sync client loaded, Aftercore protects physics, visibility and individual shadows by default. **Always protect characters** also covers unrecognized clients and blocks the experiment.
+- **Experimental physics.** With Custom active, hold the unlock button in Advanced to keep hair and cloth physics only on yourself. You can then change the range or turn the experiment off. This affects the whole scene, including synced models, NPCs and weapons. Redraws may cause visual glitches or a game crash. Consent expires when you leave the area, switch presets, change loaded plugins or disable Aftercore. Use **Test physics** on the Test tab to compare the selected limit with game physics alone.
 - **Duties.** No character is ever hidden there.
 
 ## Install

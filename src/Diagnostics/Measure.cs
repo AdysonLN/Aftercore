@@ -3,14 +3,14 @@ namespace Aftercore;
 [Flags]
 internal enum TimingGaps { None = 0, Cycles = 1, Present = 2, Phases = 4, Render = 8, Views = 16, Bones = 32, Commands = 64, RenderThread = 128 }
 
-/// <summary>How many skeletons the main thread prepared for hair and cloth physics, one after another, and how long it took.</summary>
-internal readonly record struct PhysicsPreparation(int Skeletons, float Ms);
+/// <summary>How many skeletons were prepared for hair and cloth physics and how long it took: on the main thread, and on all others together.</summary>
+internal readonly record struct PhysicsPreparation(int Skeletons, float Ms, int OtherSkeletons = 0, float OtherMs = 0);
 
 /// <summary>One frame. Busy is the share of it the main thread was running, or -1 when unknown.</summary>
 public readonly record struct FrameSample(float Ms, float Busy, float RenderMs, float MainViewMs, float LightViewsMs, float GcMs, float[]? Parts = null, bool Acted = true, int Reloads = 0, float? PresentWait = null) {
     public int? BoneCalls { get; init; }
     public int? LampViewCalls { get; init; }
-    /// <summary>Waiting for the game's render thread to finish the picture before, when the phases aren't measured.</summary>
+    /// <summary>The waiting part of the hand-over to the game's render thread, when the phases aren't measured.</summary>
     public float? RenderWait { get; init; }
     internal PhysicsPreparation? Preparation { get; init; }
     internal PhaseBytes? Allocations { get; init; }
@@ -44,6 +44,8 @@ public readonly record struct Summary(int Frames, float MedianMs, float P99Ms, f
     public float P95Ms { get; init; }
     public int OverBudget { get; init; }
     internal TimingGaps Missing { get; init; }
+    /// <summary>Average of a frame, only while that is counted.</summary>
+    internal PhaseBytes? Allocations { get; init; }
 
     public static Summary Of(IReadOnlyCollection<FrameSample> frames, float budgetMs = float.PositiveInfinity) {
         if(frames.Count == 0) return default;
@@ -53,7 +55,12 @@ public readonly record struct Summary(int Frames, float MedianMs, float P99Ms, f
         int count = 0, known = 0, acted = 0, returns = 0, late = 0;
         double total = 0, busy = 0, render = 0, main = 0, lights = 0, gc = 0;
         var missing = TimingGaps.None;
+        var (bytes, counted) = (default(PhaseBytes), 0);
         foreach(var frame in frames) {
+            if(frame.Allocations is { } b) {
+                bytes = new(bytes.Hud + b.Hud, bytes.Animation + b.Animation, bytes.Physics + b.Physics, bytes.Bones + b.Bones, bytes.Drawing + b.Drawing);
+                counted++;
+            }
             missing |= frame.Missing;
             if(frame.Parts is { } sample) {
                 parts ??= new float[Breakdown.Count * 2];
@@ -80,7 +87,8 @@ public readonly record struct Summary(int Frames, float MedianMs, float P99Ms, f
         return new Summary(count, Percentile(ms, 0.5f), Percentile(ms, 0.99f), (float)(1000 * count / total),
             known == 0 ? -1 : (float)(busy / known), (float)(render / count), (float)(main / count),
             (float)(lights / count), (float)(gc / count), parts,
-            acted / (float)count, returns) { P95Ms = Percentile(ms, 0.95f), OverBudget = late, Missing = missing };
+            acted / (float)count, returns) { P95Ms = Percentile(ms, 0.95f), OverBudget = late, Missing = missing,
+            Allocations = counted == 0 ? null : new(bytes.Hud / counted, bytes.Animation / counted, bytes.Physics / counted, bytes.Bones / counted, bytes.Drawing / counted) };
     }
 
     public static float Percentile(ReadOnlySpan<float> sorted, float at) {

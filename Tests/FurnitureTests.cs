@@ -1,3 +1,5 @@
+using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
+using FFXIVClientStructs.FFXIV.Client.LayoutEngine.Layer;
 using Xunit;
 
 namespace Aftercore.Tests;
@@ -42,6 +44,50 @@ public class FurnitureTests {
         var hidden = new HashSet<nint> { 77 };
         Furniture.Choose(At(5, 6), 1, hidden);
         Assert.Equal(new nint[] { 2 }, hidden);
+    }
+
+    // (0.9.0 switched on what the game had switched off, and "nothing is cut" cost 0.2 ms)
+    [Fact]
+    public unsafe void Only_what_was_switched_off_here_is_switched_on_again() {
+        var graphics = stackalloc byte[sizeof(DrawObject)];
+        var memory = stackalloc byte[sizeof(VfxLayoutInstance)];
+        new Span<byte>(graphics, sizeof(DrawObject)).Clear();
+        new Span<byte>(memory, sizeof(VfxLayoutInstance)).Clear();
+        var effect = (VfxLayoutInstance*)memory;
+        *(nint*)&effect->GraphicsObject = (nint)graphics;
+        ref var flags = ref effect->GraphicsObject->Flags;
+        var furniture = new Furniture();
+
+        flags = 0x40;
+        furniture.Show(effect, true);
+        Assert.Equal(0x40, flags);
+        furniture.Show(effect, false);
+        furniture.Show(effect, true);
+        Assert.Equal(0x40, flags);
+
+        flags = 0x41;
+        furniture.Show(effect, false);
+        furniture.Show(effect, false);
+        Assert.Equal(0x40, flags);
+        furniture.Show(effect, true);
+        Assert.Equal(0x41, flags);
+    }
+
+    [Fact]
+    public unsafe void A_replacement_graphics_object_keeps_its_own_visibility() {
+        var graphics = stackalloc DrawObject[2];
+        var effect = stackalloc VfxLayoutInstance[1];
+        *(nint*)&effect->GraphicsObject = (nint)graphics;
+        effect->GraphicsObject->Flags = 0x41;
+        var furniture = new Furniture();
+        furniture.Show(effect, false);
+        Assert.Equal(0x40, effect->GraphicsObject->Flags);
+        Assert.Equal(1, furniture.Hidden);
+        *(nint*)&effect->GraphicsObject = (nint)(graphics + 1);
+        effect->GraphicsObject->Flags = 0x40;
+        furniture.Show(effect, true);
+        Assert.Equal(0x40, effect->GraphicsObject->Flags);
+        Assert.Equal(0, furniture.Hidden);
     }
 
     // Standing between two walls of waterfalls and swaying a little

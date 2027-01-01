@@ -19,6 +19,13 @@ internal readonly record struct TestScene(Overrides Shadows, bool OverLimit) {
 }
 
 internal sealed class TestPlans(Configuration config) {
+    public static Variant[] Physics(CharacterPolicy policy, float range) {
+        var limit = policy.Filter(Overrides.None, range);
+        if(limit.PhysicsRange == null) return [new("Game physics", Overrides.None)];
+        var name = range switch { Overrides.OnlyMe => "Only me", Overrides.Nobody => "No physics", _ => $"Within {range:0} yalms" };
+        return [new("Game physics", Overrides.None), new(name, limit)];
+    }
+
     private Variant[] PresetVariants() => Presets.All
         .Select(p => new Variant(Presets.Name(p), Presets.Of(p, config))).ToArray();
 
