@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# Builds and old source go to GitHub Releases
+releases/
+
+# Working notes, kept on this PC
+docs/

@@ -1,0 +1,5 @@
+# Stored with LF, whatever machine it was written on
+* text=auto
+*.png binary
+# (sh can't read them with Windows line ends)
+.githooks/* text eol=lf

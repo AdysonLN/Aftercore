@@ -1,0 +1,14 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.9.0.0</Version>
+    <Description>Presets that take work off the main thread, with a frame profiler and an A/B test.</Description>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aftercore.Tests" />
+    <Compile Include="Plugin.cs;src/**/*.cs" />
+  </ItemGroup>
+</Project>

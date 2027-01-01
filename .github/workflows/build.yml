@@ -1,0 +1,88 @@
+name: build
+
+# Every pull request is checked, built and tested. A push to main goes through the same and is then released, as the very
+# package that was tested. Nothing here ever writes to main.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# (a newer push to a pull request takes over, on main each one runs to its end)
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The branch rules ask for this name: .github/rulesets/main.json
+  tests:
+    name: tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      # (all commits, to compare with where the branch began)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: No secrets, builds or private paths
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # (started by hand there is nothing to compare with: then only the last commit)
+          git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=HEAD~1
+          sh .githooks/check-files "$BASE"
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Dalamud's dev files and fonts
+        shell: pwsh
+        run: .github/setup.ps1
+
+      - name: Build and test
+        shell: pwsh
+        run: |
+          dotnet test Tests -c Release --logger "console;verbosity=normal" | Tee-Object -Variable said
+          $exit = $LASTEXITCODE
+          "### Tests", '```', ($said | Where-Object { $_ -match '^\s*(Failed |Total tests|Passed:|Failed:|Skipped:)|error ' } | Select-Object -Unique), '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          exit $exit
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Aftercore
+          path: bin/Release/Aftercore/latest.zip
+          if-no-files-found: error
+
+  release:
+    needs: tests
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # (two merges right after each other: one release at a time)
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Aftercore
+          path: package
+
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/release.ps1 -Package package/latest.zip -Repository $env:GITHUB_REPOSITORY -Commit $env:GITHUB_SHA

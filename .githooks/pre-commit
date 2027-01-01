@@ -1,0 +1,22 @@
+#!/bin/sh
+# Looks at a commit before it's made. On for this clone after: git config core.hooksPath .githooks
+# GitHub runs the same checks on a pull request, so skipping this only moves the failure there.
+# (Git Bash takes commit:file for a list of Windows paths and rewrites it)
+export MSYS_NO_PATHCONV=1
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+# (main can be committed to until it holds this file on GitHub: that's its very first push)
+if [ "$(git symbolic-ref --quiet --short HEAD)" = main ] && git cat-file -e refs/remotes/origin/main:.githooks/pre-commit 2>/dev/null; then
+    echo "Not committed: main only changes by pull request. Make a branch first: git switch -c <name>" >&2
+    exit 1
+fi
+
+sh .githooks/check-files --cached || exit 1
+
+# The tests, when something they cover is in the commit. They see the files as they are on the disk, also what isn't staged.
+git diff --cached --quiet -- Plugin.cs src Tests Aftercore.csproj Aftercore.json packages.lock.json && exit 0
+echo "Running the tests..." >&2
+said=$(dotnet test Tests -c Release 2>&1) && exit 0
+echo "$said" | tail -n 40 >&2
+echo "Not committed: the build or a test failed." >&2
+exit 1

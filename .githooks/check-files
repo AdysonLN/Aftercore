@@ -1,0 +1,51 @@
+#!/bin/sh
+# What must not get into the repository: working notes, builds, big files, secrets, private paths and addresses.
+#   sh .githooks/check-files --cached      what is staged
+#   sh .githooks/check-files <commit>      everything that changed since that commit
+# It names the file and line but never prints a secret it found.
+# (Git Bash takes commit:file for a list of Windows paths and rewrites it)
+export MSYS_NO_PATHCONV=1
+from=${1:---cached}
+if [ "$from" = --cached ]; then now=; else now=HEAD; fi
+failed=0
+fail() { echo "  $1" >&2; failed=1; }
+
+files=$(git -c core.quotePath=false diff --name-only --diff-filter=d $from $now --) || exit 1
+
+while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    case "$file" in
+        docs/*|releases/*) fail "$file: docs/ and releases/ stay on your PC" ;;
+        bin/*|obj/*|*/bin/*|*/obj/*) fail "$file: build output" ;;
+        *.zip|*.7z|*.dll|*.exe|*.pdb|*.dmp|*.tspack|*.log) fail "$file: builds, logs and crash files don't belong in git" ;;
+        .env|*/.env|*.pfx|*.snk|*.pem|*.key) fail "$file: looks like a key or a secret" ;;
+    esac
+    size=$(git cat-file -s "$now:$file" 2>/dev/null || echo 0)
+    [ "$size" -le 1048576 ] || fail "$file: bigger than 1 MB"
+done <<END
+$files
+END
+
+# Only added lines are looked at, as file:line, a tab and the text.
+added=$(git -c core.quotePath=false diff --no-color --no-ext-diff --unified=0 --src-prefix=a/ --dst-prefix=b/ --diff-filter=d $from $now -- | LC_ALL=C awk '
+    /^diff --git / { head = 1; next }
+    head && /^\+\+\+ / { file = substr($0, 7); sub(/\t$/, "", file); next }
+    /^@@ / { head = 0; split($3, at, ","); line = substr(at[1], 2) + 0; next }
+    !head && /^\+/ { print file ":" line "\t" substr($0, 2); line++ }')
+
+tab=$(printf '\t')
+look() {    # what it is, the pattern, what is fine after all
+    hits=$(printf '%s\n' "$added" | LC_ALL=C grep -aE "^[^$tab]*$tab$2" | LC_ALL=C grep -avE "${3:-^$}" | cut -f1 | tr ' ' '?')
+    for hit in $hits; do fail "$(printf %s "$hit" | tr "?" " "): $1"; done
+}
+set -f
+look "a private key" '.*BEGIN [A-Z ]*PRIVATE KEY'
+look "an access token" '.*(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{24,}|xox[abprs]-[A-Za-z0-9-]{10,}|discord(app)?\.com/api/webhooks/[0-9]+)'
+look "a Windows user folder, write %APPDATA% or C:\\Example instead" '.*[A-Za-z]:[\\/]+[Uu]sers[\\/]+[A-Za-z0-9]'
+look "an email address" '.*[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' 'noreply|example\.(com|org)'
+look "a merge conflict" '(<<<<<<<|>>>>>>>) '
+look "Cyrillic text, the repository is in English" "$(printf '.*[\320\321][\200-\277]')"
+
+[ $failed = 0 ] && exit 0
+echo "Not accepted: take the above out first. What each is about: .githooks/check-files" >&2
+exit 1

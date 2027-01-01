@@ -1,0 +1,12 @@
+{
+  "Author": "Adyson",
+  "Name": "Aftercore",
+  "InternalName": "Aftercore",
+  "Punchline": "Tune frame time by location and measure the impact of shadow settings.",
+  "Description": "Pre-release. Fewer shadows, effects and physics in crowded scenes, so the CPU has less to do. Test what it saves on your PC. Your game settings stay as they are. /aftercore",
+  "RepoUrl": "https://github.com/AdysonLN/Aftercore",
+  "IconUrl": "https://raw.githubusercontent.com/AdysonLN/Aftercore/main/images/icon.png",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 15,
+  "Tags": [ "performance", "shadows", "physics", "profiler" ]
+}
