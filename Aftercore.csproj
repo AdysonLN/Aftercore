@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.9.3</Version>
+    <Version>0.9.3.1</Version>
     <Description>Presets that take work off the main thread, with a frame profiler and an A/B test.</Description>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

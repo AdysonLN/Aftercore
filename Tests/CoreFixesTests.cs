@@ -144,7 +144,7 @@ public class TestSceneTests {
     public void The_inspector_separates_preparing_physics_from_the_rest() {
         var capture = new BaselineCapture();
         var parts = new float[2 * Breakdown.Count];
-        parts[25] = 7;
+        parts[Breakdown.Physics] = 7;
         for(var i = 0; i <= 200; i++)
             capture.Add(i * 0.1, new FrameSample(20, 1, 0, 0, 0, 0, parts) { Preparation = new(120, 3) }, true, default, default);
         Assert.Contains("typical 120.0 skeletons/frame, 3.000 ms preparing, 4.000 ms for the rest", capture.Report(default(ReportScene) with { Zone = 1 }));

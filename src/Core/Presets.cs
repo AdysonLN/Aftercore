@@ -7,7 +7,7 @@ namespace Aftercore;
 public enum Preset { Vanilla, Light, Balanced, Maximum, Custom, Experimental }
 
 public static class Presets {
-    public static readonly Preset[] All = { Preset.Vanilla, Preset.Light, Preset.Balanced, Preset.Maximum, Preset.Experimental, Preset.Custom };
+    public static readonly Preset[] All = [Preset.Vanilla, Preset.Light, Preset.Balanced, Preset.Maximum, Preset.Experimental, Preset.Custom];
 
     // (the shadow values are the ones measured in game: 40 yalms and no lamps saved over 1 ms each)
     // None of them limits the characters. The game takes the nearest anew every frame and unloads the rest, so whoever walks

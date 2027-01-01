@@ -32,7 +32,7 @@ internal sealed class TestPlans(Configuration config) {
     private Variant[] PresetVariants() => Presets.All
         .Select(p => new Variant(Presets.Name(p), Presets.Of(p, config))).ToArray();
 
-    private Variant[] ControlVariants() => new Variant[] {
+    private Variant[] ControlVariants() => [
         new("Vanilla", Overrides.None),
         new($"Cascades {config.Cascades}", new Overrides(Cascades: config.Cascades)),
         new($"Distance {config.Distance:0}", new Overrides(Distance: config.Distance)),
@@ -44,22 +44,22 @@ internal sealed class TestPlans(Configuration config) {
         new($"At most {config.Visible} characters", new Overrides(Visible: config.Visible)),
         new("No name plates", new Overrides(NoNamePlates: true)),
         new("No furniture effects", new Overrides(Effects: 0)),
-    };
+    ];
 
-    private Variant[] ShadowVariants() => new Variant[] {
+    private Variant[] ShadowVariants() => [
         new("Vanilla", Overrides.None),
         new("No lamp shadows", new Overrides(Lights: 0)),
         new($"Distance {config.Distance:0}", new Overrides(Distance: config.Distance)),
         new($"Both at {config.Distance:0}", new Overrides(Distance: config.Distance, Lights: 0))
-    };
+    ];
 
     // Nothing is cut in any of these, so the difference is what the hooks and the counting take. The limits are far beyond
     // everything, so every control does its work and finds nothing.
-    private static Variant[] OwnVariants() => new Variant[] {
+    private static Variant[] OwnVariants() => [
         new("Aftercore resting", Overrides.None, Detail.Waits),
         new("Controls working", new Overrides(Distance: 1e6f, PhysicsRange: 1e6f, Effects: int.MaxValue), Detail.Waits),
         new("Detailed profiling", Overrides.None),
-    };
+    ];
 
     private Variant[] Requested(TestOf what) => what switch {
         TestOf.Presets => PresetVariants(),

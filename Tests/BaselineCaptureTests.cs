@@ -6,15 +6,15 @@ public class BaselineCaptureTests {
     [Fact]
     public void Allocation_counters_exclude_nested_phases_and_reset_after_a_frame() {
         var meter = new PhaseAllocations();
-        meter.Switch(37);
+        meter.Switch(Breakdown.HudUpdate);
         GC.KeepAlive(new byte[512]);
         meter.Switch(Breakdown.Bones);
         GC.KeepAlive(new byte[8192]);
-        meter.Switch(37);
+        meter.Switch(Breakdown.HudUpdate);
         GC.KeepAlive(new byte[512]);
-        meter.Switch(25);
+        meter.Switch(Breakdown.Physics);
         GC.KeepAlive(new byte[2048]);
-        meter.Switch(19);
+        meter.Switch(Breakdown.SkeletonAnimation);
         GC.KeepAlive(new byte[1024]);
         var result = meter.Finish();
         Assert.InRange(result.Hud, 1024, 2047);

@@ -16,10 +16,10 @@ namespace Aftercore;
 public sealed unsafe class Furniture {
     private const byte Visible = 1;          // (in DrawObject.Flags: the bit the game itself uses to switch an effect on and off)
 
-    private readonly List<(nint Effect, float Distance)> found = new();
-    private readonly HashSet<nint> hidden = new();
+    private readonly List<(nint Effect, float Distance)> found = [];
+    private readonly HashSet<nint> hidden = [];
     // The layout can survive replacement of its graphics object. Only restore the exact pair we changed.
-    private readonly Dictionary<nint, nint> switchedOff = new();
+    private readonly Dictionary<nint, nint> switchedOff = [];
     private int? applied;
     private long scannedAt;
 
@@ -37,7 +37,7 @@ public sealed unsafe class Furniture {
         (applied, scannedAt) = (most, Stopwatch.GetTimestamp());
         found.Clear();
         var housing = HousingManager.Instance();
-        var self = GameObjectManager.Instance()->Objects.IndexSorted[0].Value;
+        var self = GameObjectManager.Instance()->Objects.IndexSorted[ObjectSlot.You].Value;
         if(housing != null && housing->IndoorTerritory != null) {
             // Restoring every effect needs no player position.
             if(self == null && most != null) return;

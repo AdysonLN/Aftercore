@@ -9,7 +9,7 @@ public readonly record struct Part(string Name, float Ms, float Waiting, int Gro
 /// </summary>
 public sealed class Breakdown {
     // TaskManager.TaskList indices for GameVersion.Built. Keep gaps, including the unnamed character tasks.
-    internal const int HudInput = 14, SceneObjects = 18, SkeletonAnimation = 19, SkeletonPositions = 20;
+    internal const int HudInput = 14, GameLogic = 16, SceneObjects = 18, SkeletonAnimation = 19, SkeletonPositions = 20;
     internal const int BoneDrivers = 23, Physics = 25, SceneObjectsEnd = 27, PrepareViews = 28, Drawing = 30;
     internal const int HudUpdate = 37, HudDraw = 41;
     public const int Phases = 42;
@@ -21,7 +21,7 @@ public sealed class Breakdown {
     private static readonly Dictionary<int, string> Names = new() {
         [0] = "Frame start", [2] = "File streaming", [3] = "System checks", [7] = "Input devices", [9] = "Input devices, applied",
         [10] = "File loading", [11] = "Timelines: emotes, skills, cutscenes", [12] = "Collision", [13] = "Network messages",
-        [HudInput] = "Game windows, input", [15] = "Collision, end", [16] = "Game logic: characters, actions, events", [17] = "Camera",
+        [HudInput] = "Game windows, input", [15] = "Collision, end", [GameLogic] = "Game logic: characters, actions, events", [17] = "Camera",
         [SceneObjects] = "Scene objects", [SkeletonAnimation] = "Skeleton animation", [SkeletonPositions] = "Skeleton positions", [22] = "Head and eye tracking",
         [BoneDrivers] = "Bone drivers", [Physics] = "Hair and cloth physics", [26] = "Timelines, end", [SceneObjectsEnd] = "Scene objects, end",
         [PrepareViews] = "Drawing: preparing views and shadows", [Drawing] = "Drawing: everything but the views", [32] = "Screenshots", [33] = "Housing",
@@ -36,17 +36,17 @@ public sealed class Breakdown {
     private enum Category { Game, Characters, Drawing, Hud, Shared, Waiting }
 
     /// <summary>The parts in a few groups, each with its working time only, and all the waiting as the last one.</summary>
-    public static readonly string[] Groups = { "Game", "Characters", "Drawing", "Game windows", "Shared", "Waiting" };
+    public static readonly string[] Groups = ["Game", "Characters", "Drawing", "Game windows", "Shared", "Waiting"];
 
     /// <summary>What a group is, and what would make it smaller.</summary>
-    public static readonly (string About, string Hint)[] GroupHelp = {
+    public static readonly (string About, string Hint)[] GroupHelp = [
         ("The game's own thinking: characters, actions, quests, the camera and what the server sends.", "Not much can be done about it. It grows with the number of characters around you."),
         ("Moving every character: animation, looking around, hair and cloth.", "Fewer characters and less physics make it smaller."),
         ("Preparing views, shadows and draw commands. Includes some work at frame end.", "Test lamp shadows and distance separately. Their impact varies by scene."),
         ("The game's HUD includes hotbars, chat, the party list and name plates. Plugin callbacks can run here too.", "Compare stable HUD layouts with CPU Inspector. Hidden elements may still update."),
         ("Shared intervals include game work, plugin callbacks, bone processing and presentation.", "Use /xlstats to investigate individual plugins."),
         ("Estimated time waiting for presentation, a frame limit, the render thread or other threads.", "A long wait for the render thread can come from shadows or the graphics card. Check frame limits before comparing results."),
-    };
+    ];
 
     public static int Group(int part) => (int)(part switch {
         >= SceneObjects and <= Physics or SceneObjectsEnd => Category.Characters,

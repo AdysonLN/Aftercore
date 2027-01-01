@@ -12,8 +12,8 @@ public class CostTests(ITestOutputHelper output) {
         var meter = new PhaseAllocations();
         var (_, bytes) = Measure("Stationary physics and phase counters", () => {
             session.Set(10, new(0, 1, 2), 0, 0);
-            meter.Switch(37);
-            meter.Switch(25);
+            meter.Switch(Breakdown.HudUpdate);
+            meter.Switch(Breakdown.Physics);
             meter.Switch(Breakdown.Bones);
             meter.Finish();
         });
@@ -23,11 +23,11 @@ public class CostTests(ITestOutputHelper output) {
     [Fact]
     public void Recent_frame_summary_has_no_per_frame_scratch_array() {
         var parts = new float[Breakdown.Count * 2];
-        parts[25] = 4;
+        parts[Breakdown.Physics] = 4;
         var recent = new Queue<FrameSample>(Enumerable.Repeat(new FrameSample(10, 1, 0, 0, 0, 0, parts), 1200));
         var (_, bytes) = Measure("Five second summary", () => Summary.Of(recent), 100, 201);
         Assert.True(bytes < 1024, $"{bytes} bytes");
-        Assert.Equal(4, Summary.Of(recent).Parts![25]);
+        Assert.Equal(4, Summary.Of(recent).Parts![Breakdown.Physics]);
     }
 
     // (the middle one of many, so a slow moment of this PC doesn't count)

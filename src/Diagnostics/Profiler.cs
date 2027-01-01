@@ -350,8 +350,7 @@ public sealed unsafe partial class Profiler : IDisposable {
         Summed++;
         Recent = Summary.Of(recent);
         if(now - lastCpuAt < Stopwatch.Frequency) return;
-        using var process = Process.GetCurrentProcess();
-        var cpu = process.TotalProcessorTime;
+        var cpu = Environment.CpuUsage.TotalTime;
         if(lastCpuAt != 0) CoresUsed = (float)((cpu - lastCpu).TotalSeconds / Stopwatch.GetElapsedTime(lastCpuAt, now).TotalSeconds);
         lastCpu = cpu;
         lastCpuAt = now;

@@ -87,8 +87,8 @@ public sealed unsafe class Stage : IDisposable {
         Set(Profiler, "Graph", Enumerable.Range(0, 240).Select(i => 11.2f + random.NextSingle() * 1.6f + (i < 90 ? 3 - i / 45f : 0) + (i % 71 == 5 ? 9 : 0)).ToArray());
         var parts = new float[Breakdown.Count * 2];
         for(var i = 0; i < Breakdown.Count; i++) parts[i] = 0.02f + i * 7 % 11 * 0.011f;
-        (parts[16], parts[Breakdown.Between], parts[Breakdown.Present], parts[Breakdown.MainView], parts[30], parts[Breakdown.Bones], parts[25], parts[37]) = (2.1f, 1.3f, 2.9f, 1.2f, 1.6f, 1.1f, 1.1f, 1.6f);
-        (parts[Breakdown.Count + Breakdown.Present], parts[Breakdown.Count + 16]) = (0.9f, 0.3f);
+        (parts[Breakdown.GameLogic], parts[Breakdown.Between], parts[Breakdown.Present], parts[Breakdown.MainView], parts[Breakdown.Drawing], parts[Breakdown.Bones], parts[Breakdown.Physics], parts[Breakdown.HudUpdate]) = (2.1f, 1.3f, 2.9f, 1.2f, 1.6f, 1.1f, 1.1f, 1.6f);
+        (parts[Breakdown.Count + Breakdown.Present], parts[Breakdown.Count + Breakdown.GameLogic]) = (0.9f, 0.3f);
         Numbers(parts);
 
         foreach(var (name, value) in new (string, object)[] { ("Config", Config), ("Crowd", Crowd), ("Shadows", Shadows), ("Profiler", Profiler), ("Scaler", Scaler), ("Watch", Watch), ("ResultNote", ""), ("skipped", new List<string>()),
