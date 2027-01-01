@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/AdysonLN/Aftercore/actions/workflows/build.yml"><img src="https://github.com/AdysonLN/Aftercore/actions/workflows/build.yml/badge.svg?branch=main" alt="Build status"></a>
   <a href="https://github.com/AdysonLN/Aftercore/releases/latest"><img src="https://img.shields.io/github/v/release/AdysonLN/Aftercore" alt="Latest release"></a>
-  <a href="https://github.com/AdysonLN/Aftercore/releases"><img src="https://img.shields.io/github/downloads/AdysonLN/Aftercore/Aftercore.zip?label=downloads" alt="Downloads"></a>
+  <a href="https://github.com/AdysonLN/Aftercore/releases"><img src="https://img.shields.io/github/downloads/AdysonLN/Aftercore/Aftercore.zip?label=downloads&amp;color=blue" alt="Downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/AdysonLN/Aftercore" alt="License"></a>
 </p>
 
